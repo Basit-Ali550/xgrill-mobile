@@ -1,6 +1,5 @@
 import React from 'react';
 import { View, Text, ActivityIndicator } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useAuth } from '../context/AuthContext';
@@ -13,6 +12,7 @@ import HomeScreen from '../screens/HomeScreen';
 import CartScreen from '../screens/CartScreen';
 import OrdersScreen from '../screens/OrdersScreen';
 import ProfileScreen from '../screens/ProfileScreen';
+import DealDetailScreen from '../screens/DealDetailScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -56,7 +56,7 @@ function MainTabs() {
           borderTopColor: '#2a2a2a',
           height: 70,
           paddingBottom: 10,
-          paddingTop: 10,
+          paddingTop: 2,
         },
         tabBarActiveTintColor: '#f97316',
         tabBarInactiveTintColor: '#888',
@@ -127,22 +127,24 @@ function AuthStack() {
   );
 }
 
-// Main App Navigator - NavigationContainer is ALWAYS rendered
+// Main App Navigator
 export default function AppNavigator() {
+  // NavigationContainer is now in App.js
   const { isAuthenticated, loading } = useAuth();
 
   return (
-    <NavigationContainer>
-      <Stack.Navigator screenOptions={{ headerShown: false }}>
-        {loading ? (
-          // Loading screen is now INSIDE NavigationContainer
-          <Stack.Screen name="Loading" component={LoadingScreen} />
-        ) : isAuthenticated ? (
+    <Stack.Navigator screenOptions={{ headerShown: false }}>
+      {loading ? (
+        // Loading screen
+        <Stack.Screen name="Loading" component={LoadingScreen} />
+      ) : isAuthenticated ? (
+        <>
           <Stack.Screen name="Main" component={MainTabs} />
-        ) : (
-          <Stack.Screen name="Auth" component={AuthStack} />
-        )}
-      </Stack.Navigator>
-    </NavigationContainer>
+          <Stack.Screen name="DealDetail" component={DealDetailScreen} options={{ presentation: 'modal' }} />
+        </>
+      ) : (
+        <Stack.Screen name="Auth" component={AuthStack} />
+      )}
+    </Stack.Navigator>
   );
 }

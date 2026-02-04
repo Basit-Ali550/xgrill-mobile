@@ -4,6 +4,7 @@ import { View, Text, FlatList, TouchableOpacity, Image, ActivityIndicator, Refre
 import { productsAPI, dealsAPI, inventoryAPI } from '../api/client';
 import { useCart } from '../context/CartContext';
 import { Ionicons } from '@expo/vector-icons';
+import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function HomeScreen() {
@@ -13,6 +14,7 @@ export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const { addToCart } = useCart();
+  const navigation = useNavigation();
   
   // Use ref to prevent duplicate fetches
   const fetchingRef = useRef(false);
@@ -29,7 +31,9 @@ export default function HomeScreen() {
       
       if (tab === 'Deals') {
         res = await dealsAPI.getAll();
+        console.log('Deals API Response:', res.status, res.data);
         const deals = res.data?.data || [];
+        console.log('Parsed Deals:', deals);
         setItems(deals.filter(d => d.isActive));
 
       } else if (tab === 'Retail') {
@@ -97,8 +101,13 @@ export default function HomeScreen() {
   }, [addToCart]);
 
   // Render Deal Card
+  // Render Deal Card
   const renderDealCard = ({ item }) => (
-    <View className="bg-dark-200 rounded-2xl mb-4 overflow-hidden border border-primary/30 shadow-lg">
+    <TouchableOpacity 
+      activeOpacity={0.9}
+      onPress={() => navigation.navigate('DealDetail', { item })}
+      className="bg-dark-200 rounded-2xl mb-4 overflow-hidden border border-primary/30 shadow-lg"
+    >
       <View className="relative">
         <Image 
           source={{ uri: item.image || 'https://via.placeholder.com/400x200/333/f97316?text=Deal' }} 
@@ -119,18 +128,21 @@ export default function HomeScreen() {
       </View>
       <View className="p-4">
         {item.description && (
-          <Text className="text-gray-400 text-sm mb-3">{item.description}</Text>
+          <Text className="text-gray-400 text-sm mb-3" numberOfLines={2}>{item.description}</Text>
         )}
         <View className="bg-dark-300/50 rounded-xl p-3 mb-4">
           <Text className="text-gray-500 text-xs font-bold uppercase mb-2 tracking-wider">What's Included</Text>
           {item.productDetails && item.productDetails.length > 0 ? (
             <View>
-              {item.productDetails.map((prod, idx) => (
+              {item.productDetails.slice(0, 2).map((prod, idx) => (
                 <View key={idx} className="flex-row items-center mb-1">
                   <View className="w-2 h-2 bg-primary rounded-full mr-2" />
                   <Text className="text-gray-300 text-sm flex-1">{prod.name}</Text>
                 </View>
               ))}
+              {item.productDetails.length > 2 && (
+                 <Text className="text-gray-500 text-xs ml-4 mt-1">+ {item.productDetails.length - 2} more items</Text>
+              )}
             </View>
           ) : item.products && item.products.length > 0 ? (
             <Text className="text-gray-400 text-sm">{item.products.length} items included</Text>
@@ -139,15 +151,15 @@ export default function HomeScreen() {
           )}
         </View>
         <TouchableOpacity 
-          className="bg-primary py-3.5 rounded-xl flex-row justify-center items-center"
+          className="bg-primary/20 border border-primary/50 py-3 rounded-xl flex-row justify-center items-center"
           onPress={() => handleAddToCart(item)}
           activeOpacity={0.8}
         >
-          <Ionicons name="cart" size={20} color="white" />
-          <Text className="text-white font-bold ml-2">Add Deal to Cart</Text>
+          <Ionicons name="cart" size={20} color="#f97316" />
+          <Text className="text-primary font-bold ml-2">Add to Cart</Text>
         </TouchableOpacity>
       </View>
-    </View>
+    </TouchableOpacity>
   );
 
   // Render Retail Card
@@ -250,12 +262,6 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-dark" edges={['top']}>
-      {/* Header */}
-      <View className="px-4 pt-2 pb-4">
-        <Text className="text-white text-2xl font-bold">XGrill</Text>
-        <Text className="text-gray-500 text-sm">Order delicious food & more</Text>
-      </View>
-
       {/* Tab Bar */}
       <View className="flex-row px-4 pb-4 gap-3">
         {tabs.map((tab) => (

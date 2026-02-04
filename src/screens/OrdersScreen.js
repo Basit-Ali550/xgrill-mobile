@@ -88,9 +88,7 @@ export default function OrdersScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-dark" edges={['top']}>
-      <View className="p-4 flex-1">
-        <Text className="text-white text-2xl font-bold mb-4">My Orders</Text>
-        
+      <View className="px-4 flex-1"> 
         {error ? (
           <View className="flex-1 justify-center items-center">
             <Ionicons name="alert-circle-outline" size={50} color="#ef4444" />
@@ -110,7 +108,7 @@ export default function OrdersScreen() {
                <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#f97316" />
             }
             ListEmptyComponent={
-              <View className="flex-1 items-center justify-center mt-20">
+              <View className="flex-1 items-center justify-center mt-12">
                 <Ionicons name="receipt-outline" size={50} color="#333" />
                 <Text className="text-gray-500 mt-4">No past orders</Text>
               </View>
