@@ -54,17 +54,33 @@ export const authAPI = {
 };
 
 // Products API
+// Products API
 export const productsAPI = {
-  getAll: () => api.get('/products'),
+  getAll: (params) => api.get('/products', { params }),
   getById: (id) => api.get(`/products/${id}`),
 };
 
 // Orders API
 export const ordersAPI = {
-  getMyOrders: () => api.get('/orders/my-orders'),
+  getMyOrders: () => api.get('/orders/my'),
   placeOrder: (items) => api.post('/orders', { items }),
-  cancelOrder: (id) => api.post(`/orders/${id}/cancel`),
+  cancelOrder: (id) => api.patch(`/orders/${id}/cancel`),
   getById: (id) => api.get(`/orders/${id}`),
 };
+export const dealsAPI = {
+  getAll: (params) => api.get('/deals', { params }),
+  getActive: () => api.get('/deals', { params: { active: true } }),
+  getById: (id) => api.get(`/deals/${id}`),
+};
+
+// Inventory API (for Retail items)
+export const inventoryAPI = {
+  getAll: () => api.get('/inventory'),
+  getSaleItems: () => api.get('/inventory'), // Filter on client side
+};
+
+export const categoriesAPI = {
+    getAll: () => api.get('/products/categories'), // Ensure this endpoint exists or derive
+}
 
 export default api;

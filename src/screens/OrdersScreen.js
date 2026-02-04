@@ -1,256 +1,123 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import {
-  View,
-  Text,
-  FlatList,
-  ActivityIndicator,
-  RefreshControl,
-  TouchableOpacity,
-  Alert,
-} from 'react-native';
-import { useSocket } from '../context/SocketContext';
 
-const statusColors = {
-  PENDING: '#eab308',
-  ACCEPTED: '#3b82f6',
-  PREPARING: '#8b5cf6',
-  OUT_FOR_DELIVERY: '#f97316',
-  DELIVERED: '#22c55e',
-  CANCELLED: '#ef4444',
-};
-
-const statusLabels = {
-  PENDING: 'Pending',
-  ACCEPTED: 'Accepted',
-  PREPARING: 'Preparing',
-  OUT_FOR_DELIVERY: 'On the Way',
-  DELIVERED: 'Delivered',
-  CANCELLED: 'Cancelled',
-};
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, Text, FlatList, RefreshControl, ActivityIndicator } from 'react-native';
+import { ordersAPI } from '../api/client';
+import { Ionicons } from '@expo/vector-icons';
+import { format } from 'date-fns';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function OrdersScreen() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const { socket, isConnected } = useSocket();
+  const [error, setError] = useState(null);
 
-  // Fetch orders via Socket.io on mount
-  useEffect(() => {
-    if (socket && isConnected) {
-      fetchOrdersViaSocket();
-    }
-  }, [socket, isConnected]);
-
-  // Listen for real-time order updates
-  useEffect(() => {
-    if (!socket) return;
-
-    // Listen for order status updates (global)
-    socket.on('order_status_update', (data) => {
-      console.log('📦 Order status update:', data);
-      setOrders((prev) =>
-        prev.map((order) =>
-          order.id === data.orderId ? { ...order, status: data.status } : order
-        )
-      );
-    });
-
-    // Listen for user-specific order updates
-    socket.on('my_order_updated', (data) => {
-      console.log('📦 My order updated:', data);
-      setOrders((prev) =>
-        prev.map((order) =>
-          order.id === data.orderId ? { ...order, status: data.status } : order
-        )
-      );
-    });
-
-    // Listen for new order placed confirmation
-    socket.on('new_order', (order) => {
-      console.log('🆕 New order received:', order);
-      setOrders((prev) => [order, ...prev]);
-    });
-
-    return () => {
-      socket.off('order_status_update');
-      socket.off('my_order_updated');
-      socket.off('new_order');
-    };
-  }, [socket]);
-
-  // Fetch orders via Socket.io
-  const fetchOrdersViaSocket = useCallback(() => {
-    if (!socket || !isConnected) {
+  const fetchOrders = async () => {
+    try {
+      setError(null);
+      const res = await ordersAPI.getMyOrders();
+      setOrders(res.data?.data || []);
+    } catch (err) {
+      console.error("Error fetching orders:", err);
+      setError("Failed to load orders. Please pull to refresh.");
+    } finally {
       setLoading(false);
       setRefreshing(false);
-      return;
     }
+  };
 
-    socket.emit('get_my_orders', {}, (response) => {
-      if (response.success) {
-        setOrders(response.orders || []);
-      } else {
-        console.error('Error fetching orders:', response.message);
-      }
-      setLoading(false);
-      setRefreshing(false);
-    });
-  }, [socket, isConnected]);
+  useEffect(() => {
+    fetchOrders();
+  }, []);
 
-  const onRefresh = useCallback(() => {
+  const onRefresh = () => {
     setRefreshing(true);
-    fetchOrdersViaSocket();
-  }, [fetchOrdersViaSocket]);
-
-  // Cancel order via Socket.io
-  const handleCancelOrder = (orderId) => {
-    Alert.alert('Cancel Order', 'Are you sure you want to cancel this order?', [
-      { text: 'No', style: 'cancel' },
-      {
-        text: 'Yes, Cancel',
-        style: 'destructive',
-        onPress: () => {
-          if (socket && isConnected) {
-            socket.emit('cancel_order', { orderId }, (response) => {
-              if (response.success) {
-                setOrders((prev) =>
-                  prev.map((order) =>
-                    order.id === orderId
-                      ? { ...order, status: 'CANCELLED' }
-                      : order
-                  )
-                );
-              } else {
-                Alert.alert('Error', response.message || 'Failed to cancel order');
-              }
-            });
-          }
-        },
-      },
-    ]);
+    fetchOrders();
   };
 
-  const renderOrder = ({ item }) => {
-    const statusColor = statusColors[item.status] || '#888';
-    const canCancel = item.status === 'PENDING';
+  const getStatusColor = (status) => {
+    switch (status?.toLowerCase()) {
+      case 'completed': 
+      case 'delivered':
+        return 'text-green-500';
+      case 'cancelled': return 'text-red-500';
+      case 'pending': return 'text-orange-500';
+      case 'processing': 
+      case 'accepted':
+      case 'preparing':
+      case 'out_for_delivery':
+        return 'text-blue-500';
+      default: return 'text-gray-400';
+    }
+  };
 
-    return (
-      <View className="bg-dark-100 rounded-2xl p-4 mb-4 border border-dark-200">
-        {/* Header */}
-        <View className="flex-row justify-between items-center mb-4">
-          <Text className="text-primary font-bold">{item.orderNumber}</Text>
-          <View
-            className="flex-row items-center px-3 py-1 rounded-full"
-            style={{ backgroundColor: statusColor + '20' }}
-          >
-            <View
-              className="w-2 h-2 rounded-full mr-2"
-              style={{ backgroundColor: statusColor }}
-            />
-            <Text style={{ color: statusColor }} className="text-xs font-semibold">
-              {statusLabels[item.status] || item.status}
-            </Text>
-          </View>
-        </View>
-
-        {/* Items */}
-        <View className="border-t border-dark-200 pt-3">
-          {item.items?.map((orderItem, index) => (
-            <View
-              key={orderItem.id || index}
-              className="flex-row justify-between mb-2"
-            >
-              <Text className="text-white">
-                {orderItem.product?.name || orderItem.productName} × {orderItem.quantity}
-              </Text>
-              <Text className="text-gray-400">
-                Rs. {orderItem.price * orderItem.quantity}
-              </Text>
-            </View>
-          ))}
-        </View>
-
-        {/* Footer */}
-        <View className="flex-row justify-between items-center mt-3 pt-3 border-t border-dark-200">
-          <Text className="text-gray-500 text-xs">
-            {new Date(item.createdAt).toLocaleDateString('en-US', {
-              day: 'numeric',
-              month: 'short',
-              hour: '2-digit',
-              minute: '2-digit',
-            })}
+  const renderItem = ({ item }) => (
+    <View className="bg-dark-200 rounded-xl mb-4 p-4 border border-dark-300">
+      <View className="flex-row justify-between items-center mb-3 border-b border-dark-300 pb-3">
+        <View>
+          <Text className="text-white font-bold text-base">Order #{item.orderNumber || (item.id ? item.id.toString().slice(-6) : '???')}</Text>
+          <Text className="text-gray-400 text-xs">
+            {item.createdAt ? format(new Date(item.createdAt), 'MMM dd, yyyy • hh:mm a') : 'Unknown Date'}
           </Text>
-          <View className="flex-row items-center">
-            {canCancel && (
-              <TouchableOpacity
-                className="mr-3"
-                onPress={() => handleCancelOrder(item.id)}
-              >
-                <Text className="text-red-500 text-sm">Cancel</Text>
-              </TouchableOpacity>
-            )}
-            <Text className="text-primary font-bold">
-              Total: Rs. {item.totalAmount}
-            </Text>
-          </View>
         </View>
+        <Text className={`font-bold ${getStatusColor(item.status)}`}>{item.status ? item.status.replace(/_/g, ' ') : 'PENDING'}</Text>
       </View>
-    );
-  };
 
-  if (loading) {
-    return (
-      <View className="flex-1 justify-center items-center bg-dark">
-        <ActivityIndicator size="large" color="#f97316" />
-        <Text className="text-gray-400 mt-2">Loading orders...</Text>
+      <View className="mb-3">
+        {(item.items || []).map((orderItem, index) => {
+           const product = orderItem.product || orderItem.deal; 
+           const name = product?.name || "Unknown Item";
+           const qty = orderItem.quantity || 1;
+           const price = orderItem.price || product?.basePrice || product?.dealPrice || 0;
+           
+           return (
+             <View key={index} className="flex-row justify-between mb-1">
+               <Text className="text-gray-300 text-sm flex-1 mr-2">{qty}x {name}</Text>
+               <Text className="text-gray-400 text-sm">Rs. {(price * qty).toFixed(2)}</Text>
+             </View>
+           );
+        })}
       </View>
-    );
-  }
 
-  if (!isConnected) {
-    return (
-      <View className="flex-1 justify-center items-center bg-dark px-6">
-        <Text className="text-5xl mb-4">🔌</Text>
-        <Text className="text-white text-xl font-bold mb-2">Offline</Text>
-        <Text className="text-gray-400 text-center">
-          Please check your connection to view orders
-        </Text>
+      <View className="flex-row justify-between pt-2 border-t border-dark-300 items-center">
+        <Text className="text-gray-400 text-sm">Total Amount</Text>
+        <Text className="text-primary font-bold text-lg">Rs. {(item.totalAmount || item.total || 0).toFixed(2)}</Text>
       </View>
-    );
-  }
-
-  if (orders.length === 0) {
-    return (
-      <View className="flex-1 justify-center items-center bg-dark">
-        <Text className="text-5xl mb-4">📋</Text>
-        <Text className="text-white text-xl font-bold mb-2">No orders yet</Text>
-        <Text className="text-gray-400">Your order history will appear here</Text>
-      </View>
-    );
-  }
+    </View>
+  );
 
   return (
-    <View className="flex-1 bg-dark">
-      {/* Real-time indicator */}
-      <View className="bg-green-500/10 px-4 py-2 flex-row items-center justify-center">
-        <View className="w-2 h-2 rounded-full bg-green-500 mr-2" />
-        <Text className="text-green-400 text-xs">Real-time updates active</Text>
-      </View>
-
-      <FlatList
-        data={orders}
-        keyExtractor={(item) => item.id}
-        renderItem={renderOrder}
-        contentContainerStyle={{ padding: 16 }}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor="#f97316"
+    <SafeAreaView className="flex-1 bg-dark" edges={['top']}>
+      <View className="p-4 flex-1">
+        <Text className="text-white text-2xl font-bold mb-4">My Orders</Text>
+        
+        {error ? (
+          <View className="flex-1 justify-center items-center">
+            <Ionicons name="alert-circle-outline" size={50} color="#ef4444" />
+            <Text className="text-red-500 mt-4 text-center">{error}</Text>
+            <Text className="text-gray-500 mt-2 text-xs text-center">Check your connection or try again later</Text>
+          </View>
+        ) : loading && !refreshing ? (
+          <View className="flex-1 justify-center items-center">
+            <ActivityIndicator size="large" color="#f97316" />
+          </View>
+        ) : (
+          <FlatList
+            data={orders}
+            renderItem={renderItem}
+            keyExtractor={(item) => (item._id || item.id).toString()}
+            refreshControl={
+               <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#f97316" />
+            }
+            ListEmptyComponent={
+              <View className="flex-1 items-center justify-center mt-20">
+                <Ionicons name="receipt-outline" size={50} color="#333" />
+                <Text className="text-gray-500 mt-4">No past orders</Text>
+              </View>
+            }
           />
-        }
-      />
-    </View>
+        )}
+      </View>
+    </SafeAreaView>
   );
 }

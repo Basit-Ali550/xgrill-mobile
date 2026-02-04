@@ -6,14 +6,14 @@ import { useAuth } from './AuthContext';
 const SocketContext = createContext(null);
 
 export function SocketProvider({ children }) {
-  const { token, isAuthenticated } = useAuth();
+  const { token, isAuthenticated, loading } = useAuth();
   const [socket, setSocket] = useState(null);
   const [isConnected, setIsConnected] = useState(false);
   const socketRef = useRef(null);
 
   useEffect(() => {
-    // Only connect if authenticated
-    if (!isAuthenticated || !token) {
+    // Don't connect while auth is loading or if not authenticated
+    if (loading || !isAuthenticated || !token) {
       if (socketRef.current) {
         socketRef.current.disconnect();
         socketRef.current = null;
@@ -56,7 +56,7 @@ export function SocketProvider({ children }) {
         socketInstance.disconnect();
       }
     };
-  }, [isAuthenticated, token]);
+  }, [loading, isAuthenticated, token]);
 
   // Reconnect function
   const reconnect = () => {

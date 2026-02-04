@@ -1,200 +1,336 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import {
-  View,
-  Text,
-  FlatList,
-  Image,
-  TouchableOpacity,
-  ActivityIndicator,
-  RefreshControl,
-  TextInput,
-} from 'react-native';
-import { productsAPI } from '../api/client';
+
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { View, Text, FlatList, TouchableOpacity, Image, ActivityIndicator, RefreshControl } from 'react-native';
+import { productsAPI, dealsAPI, inventoryAPI } from '../api/client';
 import { useCart } from '../context/CartContext';
-import { useSocket } from '../context/SocketContext';
+import { Ionicons } from '@expo/vector-icons';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function HomeScreen() {
-  const [products, setProducts] = useState([]);
+  const [activeTab, setActiveTab] = useState('Menu');
+  const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [categories, setCategories] = useState(['All']);
-  const [selectedCategory, setSelectedCategory] = useState('All');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [error, setError] = useState(null);
   const { addToCart } = useCart();
-  const { socket } = useSocket();
+  
+  // Use ref to prevent duplicate fetches
+  const fetchingRef = useRef(false);
 
-  // Fetch products on mount
-  useEffect(() => {
-    fetchProducts();
-  }, []);
-
-  // Listen for inventory updates
-  useEffect(() => {
-    if (!socket) return;
-
-    socket.on('inventory_update', (data) => {
-      setProducts((prev) =>
-        prev.map((p) =>
-          p.id === data.productId
-            ? { ...p, inventory: { ...p.inventory, quantity: data.quantity } }
-            : p
-        )
-      );
-    });
-
-    socket.on('product_added', (product) => {
-      setProducts((prev) => [product, ...prev]);
-    });
-
-    return () => {
-      socket.off('inventory_update');
-      socket.off('product_added');
-    };
-  }, [socket]);
-
-  const fetchProducts = async () => {
+  const fetchItems = useCallback(async (tab) => {
+    // Prevent duplicate concurrent fetches
+    if (fetchingRef.current) return;
+    fetchingRef.current = true;
+    
     try {
-      const response = await productsAPI.getAll();
-      const data = response.data.data || [];
-      setProducts(data);
+      setLoading(true);
+      setError(null);
+      let res;
+      
+      if (tab === 'Deals') {
+        res = await dealsAPI.getAll();
+        const deals = res.data?.data || [];
+        setItems(deals.filter(d => d.isActive));
 
-      // Extract unique categories
-      const cats = ['All', ...new Set(data.map((p) => p.category).filter(Boolean))];
-      setCategories(cats);
-    } catch (error) {
-      console.error('Error fetching products:', error);
+      } else if (tab === 'Retail') {
+        res = await inventoryAPI.getAll();
+        const inventoryItems = res.data?.data || [];
+        
+        const saleItems = inventoryItems.filter(item => 
+          item.product && 
+          item.product.isServiceSupply !== true && 
+          item.product.isActive !== false &&
+          item.quantity > 0
+        );
+        
+        const retailItems = saleItems.map(item => ({
+          id: item.product.id,
+          inventoryId: item.id,
+          name: item.product.name,
+          image: item.product.image,
+          basePrice: item.product.basePrice,
+          category: item.product.category,
+          brand: item.product.brand,
+          unitType: item.product.unitType,
+          quantity: item.quantity,
+          lowStockThreshold: item.lowStockThreshold,
+          isRetail: true,
+        }));
+        
+        setItems(retailItems);
+
+      } else {
+        res = await productsAPI.getAll();
+        const allProducts = res.data?.data || [];
+        const menuItems = allProducts.filter(p => 
+          !p.isInventoryOnly && 
+          p.isActive !== false
+        );
+        setItems(menuItems);
+      }
+    } catch (err) {
+      console.error("Error fetching items:", err);
+      setError("Failed to load items. Please pull to refresh.");
     } finally {
       setLoading(false);
       setRefreshing(false);
+      fetchingRef.current = false;
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchItems(activeTab);
+  }, [activeTab, fetchItems]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    fetchProducts();
-  }, []);
+    fetchingRef.current = false; // Allow refresh
+    fetchItems(activeTab);
+  }, [activeTab, fetchItems]);
 
-  // Filter products by category and search
-  const filteredProducts = products.filter((p) => {
-    const matchesCategory =
-      selectedCategory === 'All' || p.category === selectedCategory;
-    const matchesSearch =
-      !searchQuery ||
-      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.description?.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesCategory && matchesSearch;
-  });
+  const handleAddToCart = useCallback((item) => {
+    addToCart({
+      ...item,
+      isDeal: item.dealPrice !== undefined,
+      price: item.dealPrice || item.basePrice || item.price || 0,
+    });
+  }, [addToCart]);
 
-  const renderProduct = ({ item }) => {
-    const isOutOfStock = !item.inventory || item.inventory.quantity <= 0;
-
-    return (
-      <View className="bg-dark-100 rounded-2xl mb-4 overflow-hidden border border-dark-200">
-        {item.image && (
-          <Image
-            source={{ uri: item.image }}
-            className="w-full h-40"
-            resizeMode="cover"
-          />
+  // Render Deal Card
+  const renderDealCard = ({ item }) => (
+    <View className="bg-dark-200 rounded-2xl mb-4 overflow-hidden border border-primary/30 shadow-lg">
+      <View className="relative">
+        <Image 
+          source={{ uri: item.image || 'https://via.placeholder.com/400x200/333/f97316?text=Deal' }} 
+          className="w-full h-44 bg-dark-300"
+          resizeMode="cover"
+        />
+        <View className="absolute inset-0 bg-black/30" />
+        <View className="absolute top-3 left-3 bg-primary px-3 py-1.5 rounded-full flex-row items-center">
+          <Ionicons name="flame" size={14} color="white" />
+          <Text className="text-white text-xs font-bold ml-1">HOT DEAL</Text>
+        </View>
+        <View className="absolute bottom-3 right-3 bg-primary rounded-xl px-4 py-2">
+          <Text className="text-white text-lg font-bold">Rs. {(item.dealPrice || 0).toFixed(0)}</Text>
+        </View>
+        <View className="absolute bottom-3 left-3">
+          <Text className="text-white text-xl font-bold" numberOfLines={1}>{item.name}</Text>
+        </View>
+      </View>
+      <View className="p-4">
+        {item.description && (
+          <Text className="text-gray-400 text-sm mb-3">{item.description}</Text>
         )}
-        <View className="p-4">
-          <Text className="text-white text-lg font-bold mb-1">{item.name}</Text>
-          <Text className="text-primary text-xs mb-2">{item.category}</Text>
+        <View className="bg-dark-300/50 rounded-xl p-3 mb-4">
+          <Text className="text-gray-500 text-xs font-bold uppercase mb-2 tracking-wider">What's Included</Text>
+          {item.productDetails && item.productDetails.length > 0 ? (
+            <View>
+              {item.productDetails.map((prod, idx) => (
+                <View key={idx} className="flex-row items-center mb-1">
+                  <View className="w-2 h-2 bg-primary rounded-full mr-2" />
+                  <Text className="text-gray-300 text-sm flex-1">{prod.name}</Text>
+                </View>
+              ))}
+            </View>
+          ) : item.products && item.products.length > 0 ? (
+            <Text className="text-gray-400 text-sm">{item.products.length} items included</Text>
+          ) : (
+            <Text className="text-gray-500 text-sm italic">Details not available</Text>
+          )}
+        </View>
+        <TouchableOpacity 
+          className="bg-primary py-3.5 rounded-xl flex-row justify-center items-center"
+          onPress={() => handleAddToCart(item)}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="cart" size={20} color="white" />
+          <Text className="text-white font-bold ml-2">Add Deal to Cart</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+
+  // Render Retail Card
+  const renderRetailCard = ({ item }) => (
+    <View className="bg-dark-200 rounded-2xl mb-4 overflow-hidden border border-green-500/30">
+      <View className="relative">
+        <Image 
+          source={{ uri: item.image || 'https://via.placeholder.com/400x200/333/22c55e?text=Retail' }} 
+          className="w-full h-36 bg-dark-300"
+          resizeMode="cover"
+        />
+        <View className="absolute top-3 left-3 bg-green-500 px-3 py-1.5 rounded-full flex-row items-center">
+          <Ionicons name="cube" size={14} color="white" />
+          <Text className="text-white text-xs font-bold ml-1">RETAIL</Text>
+        </View>
+        <View className={`absolute top-3 right-3 px-3 py-1.5 rounded-full ${
+          item.quantity <= item.lowStockThreshold ? 'bg-orange-500' : 'bg-dark/80'
+        }`}>
+          <Text className="text-white text-xs font-bold">
+            {item.quantity <= item.lowStockThreshold ? `Only ${item.quantity} left` : `${item.quantity} in stock`}
+          </Text>
+        </View>
+      </View>
+      <View className="p-4">
+        <View className="flex-row justify-between items-start mb-2">
+          <View className="flex-1 mr-3">
+            <Text className="text-white text-lg font-bold" numberOfLines={2}>{item.name}</Text>
+            {item.category && (
+              <Text className="text-gray-500 text-xs mt-1">{item.category}</Text>
+            )}
+          </View>
+          <Text className="text-green-400 text-xl font-bold">
+            Rs. {(item.basePrice || 0).toFixed(0)}
+          </Text>
+        </View>
+        <TouchableOpacity 
+          className="bg-green-500/10 border border-green-500/50 py-3 rounded-xl flex-row justify-center items-center mt-2"
+          onPress={() => handleAddToCart(item)}
+          activeOpacity={0.7}
+        >
+          <Ionicons name="add-circle-outline" size={20} color="#22c55e" />
+          <Text className="text-green-400 font-bold ml-2">Add to Cart</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+
+  // Render Product Card
+  const renderProductCard = ({ item }) => (
+    <View className="bg-dark-200 rounded-2xl mb-4 overflow-hidden border border-dark-300">
+      <View className="relative">
+        <Image 
+          source={{ uri: item.image || 'https://via.placeholder.com/400x200/333/eee?text=Product' }} 
+          className="w-full h-36 bg-dark-300"
+          resizeMode="cover"
+        />
+        {item.category && (
+          <View className="absolute top-3 left-3 bg-dark/80 px-3 py-1 rounded-full">
+            <Text className="text-gray-300 text-xs font-medium">{item.category}</Text>
+          </View>
+        )}
+      </View>
+      <View className="p-4">
+        <View className="flex-row justify-between items-start mb-2">
+          <Text className="text-white text-lg font-bold flex-1 mr-3" numberOfLines={2}>
+            {item.name}
+          </Text>
+          <Text className="text-primary text-xl font-bold">
+            Rs. {(item.basePrice || item.price || 0).toFixed(0)}
+          </Text>
+        </View>
+        {item.description && (
           <Text className="text-gray-400 text-sm mb-3" numberOfLines={2}>
             {item.description}
           </Text>
-          <View className="flex-row justify-between items-center">
-            <Text className="text-primary text-xl font-bold">
-              Rs. {item.price}
-            </Text>
-            <TouchableOpacity
-              className={`px-5 py-2 rounded-xl ${
-                isOutOfStock ? 'bg-dark-300' : 'bg-primary'
-              }`}
-              onPress={() => !isOutOfStock && addToCart(item)}
-              disabled={isOutOfStock}
-            >
-              <Text className="text-white font-semibold">
-                {isOutOfStock ? 'Out of Stock' : '+ Add'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+        )}
+        <TouchableOpacity 
+          className="bg-primary/10 border border-primary/50 py-3 rounded-xl flex-row justify-center items-center active:bg-primary/20"
+          onPress={() => handleAddToCart(item)}
+          activeOpacity={0.7}
+        >
+          <Ionicons name="add-circle-outline" size={20} color="#f97316" />
+          <Text className="text-primary font-bold ml-2">Add to Cart</Text>
+        </TouchableOpacity>
       </View>
-    );
-  };
-
-  const renderCategory = ({ item }) => (
-    <TouchableOpacity
-      className={`px-4 py-2 rounded-full mr-2 border ${
-        selectedCategory === item
-          ? 'bg-primary border-primary'
-          : 'bg-dark-100 border-dark-200'
-      }`}
-      onPress={() => setSelectedCategory(item)}
-    >
-      <Text
-        className={`text-sm font-medium ${
-          selectedCategory === item ? 'text-white' : 'text-gray-400'
-        }`}
-      >
-        {item}
-      </Text>
-    </TouchableOpacity>
+    </View>
   );
 
-  if (loading) {
-    return (
-      <View className="flex-1 justify-center items-center bg-dark">
-        <ActivityIndicator size="large" color="#f97316" />
-      </View>
-    );
-  }
+  const getRenderItem = useCallback(() => {
+    if (activeTab === 'Deals') return renderDealCard;
+    if (activeTab === 'Retail') return renderRetailCard;
+    return renderProductCard;
+  }, [activeTab]);
+
+  const tabs = [
+    { key: 'Menu', icon: 'restaurant', label: 'Menu' },
+    { key: 'Deals', icon: 'pricetag', label: 'Deals' },
+    { key: 'Retail', icon: 'cube', label: 'Retail' },
+  ];
 
   return (
-    <View className="flex-1 bg-dark">
-      {/* Search Bar */}
-      <View className="px-4 pt-2 pb-1">
-        <TextInput
-          className="bg-dark-100 rounded-xl px-4 py-3 text-white border border-dark-200"
-          placeholder="Search menu..."
-          placeholderTextColor="#888"
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-        />
+    <SafeAreaView className="flex-1 bg-dark" edges={['top']}>
+      {/* Header */}
+      <View className="px-4 pt-2 pb-4">
+        <Text className="text-white text-2xl font-bold">XGrill</Text>
+        <Text className="text-gray-500 text-sm">Order delicious food & more</Text>
       </View>
 
-      {/* Categories */}
-      <FlatList
-        horizontal
-        data={categories}
-        keyExtractor={(item) => item}
-        renderItem={renderCategory}
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 12 }}
-      />
+      {/* Tab Bar */}
+      <View className="flex-row px-4 pb-4 gap-3">
+        {tabs.map((tab) => (
+          <TouchableOpacity 
+            key={tab.key}
+            onPress={() => setActiveTab(tab.key)}
+            className={`flex-1 py-3 rounded-xl flex-row justify-center items-center ${
+              activeTab === tab.key 
+                ? tab.key === 'Retail' ? 'bg-green-500' : 'bg-primary' 
+                : 'bg-dark-200 border border-dark-300'
+            }`}
+            activeOpacity={0.7}
+          >
+            <Ionicons 
+              name={tab.icon} 
+              size={18} 
+              color={activeTab === tab.key ? 'white' : '#9ca3af'} 
+            />
+            <Text className={`ml-2 font-bold ${
+              activeTab === tab.key ? 'text-white' : 'text-gray-400'
+            }`}>
+              {tab.label}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
 
-      {/* Products */}
-      <FlatList
-        data={filteredProducts}
-        keyExtractor={(item) => item.id}
-        renderItem={renderProduct}
-        contentContainerStyle={{ padding: 16 }}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor="#f97316"
-          />
-        }
-        ListEmptyComponent={
-          <View className="items-center py-10">
-            <Text className="text-4xl mb-2">🍔</Text>
-            <Text className="text-gray-400">No products found</Text>
-          </View>
-        }
-      />
-    </View>
+      {/* Content */}
+      {error ? (
+        <View className="flex-1 justify-center items-center px-4">
+          <Ionicons name="alert-circle-outline" size={50} color="#ef4444" />
+          <Text className="text-red-500 mt-4 text-center">{error}</Text>
+          <TouchableOpacity 
+            className="mt-4 bg-primary/20 px-6 py-3 rounded-xl"
+            onPress={onRefresh}
+          >
+            <Text className="text-primary font-bold">Retry</Text>
+          </TouchableOpacity>
+        </View>
+      ) : loading && !refreshing ? (
+        <View className="flex-1 justify-center items-center">
+          <ActivityIndicator size="large" color={activeTab === 'Retail' ? '#22c55e' : '#f97316'} />
+          <Text className="text-gray-500 mt-4">Loading {activeTab}...</Text>
+        </View>
+      ) : (
+        <FlatList
+          data={items}
+          renderItem={getRenderItem()}
+          keyExtractor={(item) => (item._id || item.id || item.inventoryId || Math.random()).toString()}
+          contentContainerStyle={{ padding: 16, paddingBottom: 100 }}
+          refreshControl={
+            <RefreshControl 
+              refreshing={refreshing} 
+              onRefresh={onRefresh} 
+              tintColor={activeTab === 'Retail' ? '#22c55e' : '#f97316'} 
+            />
+          }
+          ListEmptyComponent={
+            <View className="flex-1 items-center justify-center mt-20">
+              <Ionicons 
+                name={activeTab === 'Deals' ? 'pricetag-outline' : activeTab === 'Retail' ? 'cube-outline' : 'fast-food-outline'} 
+                size={60} 
+                color="#333" 
+              />
+              <Text className="text-gray-500 mt-4 text-center text-lg">
+                No {activeTab.toLowerCase()} available
+              </Text>
+              <Text className="text-gray-600 mt-2 text-center text-sm">
+                {activeTab === 'Retail' ? 'No sale items in inventory' : 'Check back later for updates'}
+              </Text>
+            </View>
+          }
+          showsVerticalScrollIndicator={false}
+        />
+      )}
+    </SafeAreaView>
   );
 }

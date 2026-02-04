@@ -1,90 +1,57 @@
+
 import React from 'react';
-import { View, Text, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, Image } from 'react-native';
 import { useAuth } from '../context/AuthContext';
-import { useSocket } from '../context/SocketContext';
+import { Ionicons } from '@expo/vector-icons';
 
 export default function ProfileScreen() {
-  const { user, logout } = useAuth();
-  const { isConnected } = useSocket();
+  const { logout, user } = useAuth();
 
-  const handleLogout = () => {
-    Alert.alert('Logout', 'Are you sure you want to logout?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Logout',
-        style: 'destructive',
-        onPress: logout,
-      },
-    ]);
-  };
+  const menuItems = [
+    { icon: 'person-outline', label: 'Edit Profile' },
+    { icon: 'location-outline', label: 'Delivery Address' },
+    { icon: 'notifications-outline', label: 'Notifications' },
+    { icon: 'shield-checkmark-outline', label: 'Privacy & Security' },
+    { icon: 'help-circle-outline', label: 'Help & Support' },
+  ];
 
   return (
-    <View className="flex-1 bg-dark p-6">
-      {/* Profile Header */}
-      <View className="items-center mb-8 mt-4">
-        <View className="w-24 h-24 rounded-full bg-primary justify-center items-center mb-4">
-          <Text className="text-white text-4xl font-bold">
-            {user?.name?.charAt(0).toUpperCase() || '?'}
-          </Text>
+    <ScrollView className="flex-1 bg-dark">
+      <View className="items-center py-8 bg-dark-100 mb-6 rounded-b-[40px]">
+        <View className="w-24 h-24 bg-dark-200 rounded-full items-center justify-center mb-4 border-2 border-primary">
+          <Text className="text-4xl">😎</Text> 
+          {/* Alternatively use details from user object if available, e.g. user.avatar */}
         </View>
-        <Text className="text-white text-2xl font-bold">{user?.name}</Text>
-        <Text className="text-gray-400">{user?.email}</Text>
-        
-        {/* Connection Status */}
-        <View className="flex-row items-center mt-3">
-          <View
-            className={`w-2 h-2 rounded-full mr-2 ${
-              isConnected ? 'bg-green-500' : 'bg-red-500'
-            }`}
-          />
-          <Text className="text-gray-500 text-xs">
-            {isConnected ? 'Real-time connected' : 'Offline'}
-          </Text>
-        </View>
+        <Text className="text-white text-xl font-bold">{user?.name || "User Name"}</Text>
+        <Text className="text-gray-400 text-sm mt-1">{user?.email || "user@example.com"}</Text>
       </View>
 
-      {/* Info Section */}
-      <View className="bg-dark-100 rounded-2xl p-4 mb-6">
-        <View className="flex-row justify-between py-3 border-b border-dark-200">
-          <Text className="text-gray-400">Phone</Text>
-          <Text className="text-white">{user?.phone || 'Not set'}</Text>
-        </View>
-        <View className="flex-row justify-between py-3 border-b border-dark-200">
-          <Text className="text-gray-400">Role</Text>
-          <Text className="text-white capitalize">{user?.role?.toLowerCase()}</Text>
-        </View>
-        <View className="flex-row justify-between py-3">
-          <Text className="text-gray-400">Member since</Text>
-          <Text className="text-white">
-            {user?.createdAt
-              ? new Date(user.createdAt).toLocaleDateString('en-US', {
-                  month: 'short',
-                  year: 'numeric',
-                })
-              : 'N/A'}
-          </Text>
-        </View>
-      </View>
+      <View className="px-6 space-y-4">
+        {menuItems.map((item, index) => (
+          <TouchableOpacity 
+            key={index}
+            className="flex-row items-center bg-dark-200 p-4 rounded-xl active:bg-dark-300"
+          >
+            <View className="w-10 h-10 bg-dark-300 rounded-full items-center justify-center mr-4 text-primary">
+               <Ionicons name={item.icon} size={20} color="#f97316" />
+            </View>
+            <Text className="text-white font-semibold text-lg flex-1">{item.label}</Text>
+            <Ionicons name="chevron-forward" size={20} color="#666" />
+          </TouchableOpacity>
+        ))}
 
-      {/* App Info */}
-      <View className="bg-dark-100 rounded-2xl p-4 mb-6">
-        <View className="flex-row justify-between py-3 border-b border-dark-200">
-          <Text className="text-gray-400">App Version</Text>
-          <Text className="text-white">1.0.0</Text>
-        </View>
-        <View className="flex-row justify-between py-3">
-          <Text className="text-gray-400">Built with</Text>
-          <Text className="text-white">Expo + NativeWind</Text>
-        </View>
+        <TouchableOpacity 
+          className="flex-row items-center bg-red-500/10 p-4 rounded-xl mt-6 border border-red-500/20 active:bg-red-500/20"
+          onPress={logout}
+        >
+           <View className="w-10 h-10 bg-red-500/20 rounded-full items-center justify-center mr-4">
+               <Ionicons name="log-out-outline" size={20} color="#ef4444" />
+            </View>
+          <Text className="text-red-500 font-bold text-lg">Log Out</Text>
+        </TouchableOpacity>
       </View>
-
-      {/* Logout Button */}
-      <TouchableOpacity
-        className="bg-red-500 p-4 rounded-xl items-center"
-        onPress={handleLogout}
-      >
-        <Text className="text-white text-lg font-semibold">Logout</Text>
-      </TouchableOpacity>
-    </View>
+      
+      <View className="h-10" />
+    </ScrollView>
   );
 }

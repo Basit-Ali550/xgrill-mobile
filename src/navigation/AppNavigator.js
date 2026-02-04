@@ -17,6 +17,16 @@ import ProfileScreen from '../screens/ProfileScreen';
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
+// Loading Screen Component
+function LoadingScreen() {
+  return (
+    <View className="flex-1 justify-center items-center bg-dark">
+      <ActivityIndicator size="large" color="#f97316" />
+      <Text className="text-white mt-4">Loading...</Text>
+    </View>
+  );
+}
+
 // Tab Icon component
 function TabIcon({ icon, label, focused }) {
   return (
@@ -117,23 +127,17 @@ function AuthStack() {
   );
 }
 
-// Main App Navigator
+// Main App Navigator - NavigationContainer is ALWAYS rendered
 export default function AppNavigator() {
   const { isAuthenticated, loading } = useAuth();
-
-  if (loading) {
-    return (
-      <View className="flex-1 justify-center items-center bg-dark">
-        <ActivityIndicator size="large" color="#f97316" />
-        <Text className="text-white mt-4">Loading...</Text>
-      </View>
-    );
-  }
 
   return (
     <NavigationContainer>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
-        {isAuthenticated ? (
+        {loading ? (
+          // Loading screen is now INSIDE NavigationContainer
+          <Stack.Screen name="Loading" component={LoadingScreen} />
+        ) : isAuthenticated ? (
           <Stack.Screen name="Main" component={MainTabs} />
         ) : (
           <Stack.Screen name="Auth" component={AuthStack} />
