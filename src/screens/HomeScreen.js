@@ -2,10 +2,12 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, FlatList, TouchableOpacity, Image, ActivityIndicator, RefreshControl } from 'react-native';
 import { productsAPI, dealsAPI, inventoryAPI } from '../api/client';
+import { APP_NAME } from '../utils/config';
 import { useCart } from '../context/CartContext';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { APP_NAME } from '../utils/config';
 
 export default function HomeScreen() {
   const [activeTab, setActiveTab] = useState('Menu');
@@ -260,8 +262,17 @@ export default function HomeScreen() {
     { key: 'Retail', icon: 'cube', label: 'Retail' },
   ];
 
+
+// ... imports
+
   return (
     <SafeAreaView className="flex-1 bg-dark" edges={['top']}>
+      {/* Custom Header */}
+      <View className="px-4 py-3 bg-dark">
+        <Text className="text-white text-2xl font-bold">{APP_NAME}</Text>
+        <Text className="text-gray-500 text-xs text-primary">Delicious Food & More</Text>
+      </View>
+
       {/* Tab Bar */}
       <View className="flex-row px-4 pb-4 gap-3">
         {tabs.map((tab) => (

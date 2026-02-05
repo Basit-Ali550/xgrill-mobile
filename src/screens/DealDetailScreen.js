@@ -68,8 +68,8 @@ export default function DealDetailScreen({ route }) {
           ) : null}
 
           {/* Included Items */}
-          <View className="bg-dark-200 rounded-3xl p-5 mb-6 border border-dark-300 shadow-2xl">
-            <Text className="text-white text-xl font-bold mb-6 flex-row items-center border-b border-dark-300 pb-3">
+          <View className="mb-6">
+            <Text className="text-white text-xl font-bold mb-4 flex-row items-center">
               <Ionicons name="restaurant-outline" size={24} color="#f97316" />
               <Text className="ml-2"> What's Included</Text>
             </Text>
@@ -77,7 +77,7 @@ export default function DealDetailScreen({ route }) {
             {item.productDetails && item.productDetails.length > 0 ? (
               <View className="flex-row flex-wrap justify-between">
                 {item.productDetails.map((prod, idx) => (
-                  <View key={idx} className="w-[48%] bg-dark-300/40 rounded-2xl mb-4 overflow-hidden border border-dark-300">
+                  <View key={idx} className="w-[48%] bg-dark-200 rounded-2xl mb-4 overflow-hidden border border-dark-300">
                     <Image 
                       source={{ uri: prod.image || 'https://via.placeholder.com/300' }}
                       className="w-full h-36 bg-dark-300"

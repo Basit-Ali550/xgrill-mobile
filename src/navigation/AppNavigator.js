@@ -48,13 +48,14 @@ function MainTabs() {
   return (
     <Tab.Navigator
       screenOptions={{
+        headerShown: false,
         headerStyle: { backgroundColor: '#0f0f0f' },
         headerTintColor: '#fff',
         headerTitleStyle: { fontWeight: 'bold' },
         tabBarStyle: {
           backgroundColor: '#0f0f0f',
           borderTopColor: '#2a2a2a',
-          height: 70,
+          height: 60,
           paddingBottom: 10,
           paddingTop: 2,
         },

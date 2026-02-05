@@ -1,6 +1,7 @@
 
 import React from 'react';
 import { View, Text, TouchableOpacity, ScrollView, Image } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -16,15 +17,21 @@ export default function ProfileScreen() {
   ];
 
   return (
-    <ScrollView className="flex-1 bg-dark">
-      <View className="items-center py-8 bg-dark-100 mb-6 rounded-b-[40px]">
-        <View className="w-24 h-24 bg-dark-200 rounded-full items-center justify-center mb-4 border-2 border-primary">
-          <Text className="text-4xl">😎</Text> 
-          {/* Alternatively use details from user object if available, e.g. user.avatar */}
-        </View>
-        <Text className="text-white text-xl font-bold">{user?.name || "User Name"}</Text>
-        <Text className="text-gray-400 text-sm mt-1">{user?.email || "user@example.com"}</Text>
+    <SafeAreaView className="flex-1 bg-dark" edges={['top']}>
+      {/* Custom Header */}
+      <View className="px-4 py-3 bg-dark border-b border-dark-200">
+        <Text className="text-white text-2xl font-bold">Profile</Text>
       </View>
+
+      <ScrollView className="flex-1 bg-dark">
+        <View className="items-center py-6 bg-dark-100 mb-6 rounded-b-[40px]">
+          <View className="w-24 h-24 bg-dark-200 rounded-full items-center justify-center mb-4 border-2 border-primary">
+            <Text className="text-4xl">😎</Text> 
+            {/* Alternatively use details from user object if available, e.g. user.avatar */}
+          </View>
+          <Text className="text-white text-xl font-bold">{user?.name || "User Name"}</Text>
+          <Text className="text-gray-400 text-sm mt-1">{user?.email || "user@example.com"}</Text>
+        </View>
 
       <View className="px-6 space-y-4">
         {menuItems.map((item, index) => (
@@ -53,5 +60,6 @@ export default function ProfileScreen() {
       
       <View className="h-10" />
     </ScrollView>
+    </SafeAreaView>
   );
 }

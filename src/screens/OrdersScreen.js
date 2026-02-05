@@ -88,6 +88,10 @@ export default function OrdersScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-dark" edges={['top']}>
+      <View className="px-4 py-3 bg-dark border-b border-dark-200 mb-2">
+        <Text className="text-white text-2xl font-bold">My Orders</Text>
+      </View>
+      
       <View className="px-4 flex-1"> 
         {error ? (
           <View className="flex-1 justify-center items-center">
