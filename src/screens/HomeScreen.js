@@ -7,7 +7,7 @@ import { useCart } from '../context/CartContext';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { APP_NAME } from '../utils/config';
+
 
 export default function HomeScreen() {
   const [activeTab, setActiveTab] = useState('Menu');
@@ -268,9 +268,17 @@ export default function HomeScreen() {
   return (
     <SafeAreaView className="flex-1 bg-dark" edges={['top']}>
       {/* Custom Header */}
-      <View className="px-4 py-3 bg-dark">
-        <Text className="text-white text-2xl font-bold">{APP_NAME}</Text>
-        <Text className="text-gray-500 text-xs text-primary">Delicious Food & More</Text>
+      <View className="px-4 py-3 bg-dark flex-row justify-between items-center">
+        <View>
+          <Text className="text-white text-2xl font-bold">{APP_NAME}</Text>
+          <Text className="text-primary text-xs font-medium">Delicious Food & More</Text>
+        </View>
+        <TouchableOpacity 
+          onPress={() => navigation.navigate('Landing')}
+          className="w-10 h-10 bg-dark-200 rounded-full items-center justify-center border border-dark-300"
+        >
+          <Ionicons name="home" size={20} color="#f97316" />
+        </TouchableOpacity>
       </View>
 
       {/* Tab Bar */}
