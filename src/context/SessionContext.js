@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { STORAGE_KEYS, getItem, setItem, removeItem } from '../utils/storage';
 import { sessionsAPI } from '../api/client';
 import { useCart } from './CartContext';
+import { Alert } from 'react-native';
 
 const SessionContext = createContext(null);
 
@@ -9,8 +10,6 @@ export function SessionProvider({ children }) {
   const [activeSession, setActiveSession] = useState(null);
   const [sessionLoading, setSessionLoading] = useState(true);
   const { clearCart } = useCart();
-
-  // Load stored session on mount
   useEffect(() => {
     loadStoredSession();
   }, []);
@@ -27,8 +26,6 @@ export function SessionProvider({ children }) {
       setSessionLoading(false);
     }
   };
-
-  // Start a new customer session
   const startSession = useCallback(async (customerName, customerPhone) => {
     try {
       const response = await sessionsAPI.start({ customerName, customerPhone });
@@ -45,32 +42,38 @@ export function SessionProvider({ children }) {
       throw error;
     }
   }, []);
-
-  // End the current session (customer leaving)
   const endSession = useCallback(async () => {
     if (!activeSession) return null;
     
     try {
       const response = await sessionsAPI.end(activeSession.id);
       const result = response.data?.data;
-      
-      // Clear session state
+
       setActiveSession(null);
       await removeItem(STORAGE_KEYS.SESSION);
-      
-      // Clear the cart for the new customer
+
       clearCart();
       
-      return result; // Contains grandTotal, orders, etc.
+      return result; 
     } catch (error) {
       console.error('Error ending session:', error);
-      // Even if API fails, clear local state
       setActiveSession(null);
       await removeItem(STORAGE_KEYS.SESSION);
       clearCart();
       throw error;
     }
   }, [activeSession, clearCart]);
+  const autoEndSession = useCallback(async (data) => {
+    console.log('🏁 Session auto-completed by admin:', data);
+    setActiveSession(null);
+    await removeItem(STORAGE_KEYS.SESSION);
+    clearCart();
+    Alert.alert(
+      '✅ Session Completed',
+      `Bill paid! Grand Total: Rs ${data.grandTotal || 0}\n${data.orderCount || 0} orders completed.\n\nTablet is now ready for the next customer.`,
+      [{ text: 'OK', style: 'default' }]
+    );
+  }, [clearCart]);
 
   const value = {
     activeSession,
@@ -78,6 +81,7 @@ export function SessionProvider({ children }) {
     hasActiveSession: Boolean(activeSession),
     startSession,
     endSession,
+    autoEndSession,
   };
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

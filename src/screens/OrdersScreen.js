@@ -14,7 +14,7 @@ export default function OrdersScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const [grandTotal, setGrandTotal] = useState(0);
-  const { activeSession, hasActiveSession } = useSession();
+  const { activeSession, hasActiveSession, autoEndSession } = useSession();
   const { socket, isConnected } = useSocket();
 
   const fetchOrders = async () => {
@@ -28,11 +28,9 @@ export default function OrdersScreen() {
         setOrders(sessionData?.orders || []);
         setGrandTotal(sessionData?.grandTotal || 0);
       } else {
-        // Fallback: fetch user's own orders
-        const res = await ordersAPI.getMyOrders();
-        const allOrders = res.data?.data || [];
-        setOrders(allOrders);
-        setGrandTotal(allOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0));
+        // No active session — clear data for next customer
+        setOrders([]);
+        setGrandTotal(0);
       }
     } catch (err) {
       console.error("Error fetching orders:", err);
@@ -61,6 +59,7 @@ export default function OrdersScreen() {
             : order
         )
       );
+      fetchOrders(); // Ensure sync
     };
 
     // When our own order is updated (more specific)
@@ -73,19 +72,20 @@ export default function OrdersScreen() {
             : order
         )
       );
+      fetchOrders(); // Ensure sync
     };
 
-    // When a new order is received (e.g., we placed it from another screen)
+    // When a new order is received
     const handleNewOrder = (order) => {
       console.log('📡 New order received:', order);
       // Only add if belongs to our session
       if (hasActiveSession && order.sessionId === activeSession?.id) {
         setOrders(prev => {
-          // Don't add duplicates
           if (prev.find(o => o.id === order.id)) return prev;
           return [order, ...prev];
         });
         setGrandTotal(prev => prev + (order.totalAmount || 0));
+        fetchOrders(); // Ensure sync
       }
     };
 
@@ -93,10 +93,21 @@ export default function OrdersScreen() {
     socket.on('my_order_updated', handleMyOrderUpdate);
     socket.on('new_order', handleNewOrder);
 
+    // Session completed by admin (all orders paid)
+    const handleSessionCompleted = (data) => {
+      console.log('🏁 Session completed:', data);
+      if (hasActiveSession && data.sessionId === activeSession?.id) {
+        // Auto-end session on mobile
+        autoEndSession(data);
+      }
+    };
+    socket.on('session_completed', handleSessionCompleted);
+
     return () => {
       socket.off('order_status_update', handleStatusUpdate);
       socket.off('my_order_updated', handleMyOrderUpdate);
       socket.off('new_order', handleNewOrder);
+      socket.off('session_completed', handleSessionCompleted);
     };
   }, [socket, hasActiveSession, activeSession]);
 
@@ -108,8 +119,9 @@ export default function OrdersScreen() {
   const getStatusConfig = (status) => {
     switch (status?.toUpperCase()) {
       case 'DELIVERED':
-      case 'COMPLETED':
         return { color: 'text-green-500', bg: 'bg-green-500/10', icon: 'checkmark-circle', label: 'Delivered' };
+      case 'COMPLETED':
+        return { color: 'text-teal-500', bg: 'bg-teal-500/10', icon: 'checkmark-done-circle', label: 'Completed' };
       case 'CANCELLED':
         return { color: 'text-red-500', bg: 'bg-red-500/10', icon: 'close-circle', label: 'Cancelled' };
       case 'PENDING':
