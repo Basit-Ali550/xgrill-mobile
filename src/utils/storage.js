@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 export const STORAGE_KEYS = {
   TOKEN: '@xgrill_token',
   USER: '@xgrill_user',
+  SESSION: '@xgrill_session',
 };
 
 // Get item from storage

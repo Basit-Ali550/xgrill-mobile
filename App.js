@@ -5,6 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NavigationContainer } from '@react-navigation/native';
 import { AuthProvider } from './src/context/AuthContext';
 import { CartProvider } from './src/context/CartContext';
+import { SessionProvider } from './src/context/SessionContext';
 import { SocketProvider } from './src/context/SocketContext';
 import AppNavigator from './src/navigation/AppNavigator';
 
@@ -20,8 +21,10 @@ export default function App() {
         <AuthProvider>
           <SocketProvider>
             <CartProvider>
-              <StatusBar barStyle="light-content" backgroundColor="#0f0f0f" />
-              <AppNavigator />
+              <SessionProvider>
+                <StatusBar barStyle="light-content" backgroundColor="#0f0f0f" />
+                <AppNavigator />
+              </SessionProvider>
             </CartProvider>
           </SocketProvider>
         </AuthProvider>

@@ -4,22 +4,49 @@ import { View, Text, FlatList, TouchableOpacity, Image, Alert } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useCart } from '../context/CartContext';
+import { useSession } from '../context/SessionContext';
 import { ordersAPI } from '../api/client';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import CheckoutModal from '../components/CheckoutModal';
 import OrderSuccessModal from '../components/OrderSuccessModal';
+import CustomerInfoModal from '../components/CustomerInfoModal';
 
 export default function CartScreen() {
   const { cart, removeFromCart, updateQuantity, clearCart, total } = useCart();
+  const { activeSession, hasActiveSession, startSession } = useSession();
   const [loading, setLoading] = useState(false);
   const [showCheckoutModal, setShowCheckoutModal] = useState(false);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [showCustomerModal, setShowCustomerModal] = useState(false);
+  const [sessionStartLoading, setSessionStartLoading] = useState(false);
   const navigation = useNavigation();
 
   const handleCheckout = () => {
     if (cart.length === 0) return;
+    
+    // If no active session, prompt for customer info first
+    if (!hasActiveSession) {
+      setShowCustomerModal(true);
+      return;
+    }
+    
+    // Active session exists, proceed to checkout confirmation
     setShowCheckoutModal(true);
+  };
+
+  const handleCustomerSubmit = async (name, phone) => {
+    setSessionStartLoading(true);
+    try {
+      await startSession(name, phone);
+      setShowCustomerModal(false);
+      // Now show checkout modal
+      setShowCheckoutModal(true);
+    } catch (error) {
+      Alert.alert('Error', 'Failed to start session. ' + (error.message || ''));
+    } finally {
+      setSessionStartLoading(false);
+    }
   };
 
   const confirmOrder = async () => {
@@ -40,8 +67,16 @@ export default function CartScreen() {
         };
       });
 
-      console.log('Placing order with items:', orderItems);
-      const response = await ordersAPI.placeOrder(orderItems);
+      // Build payload with session info
+      const payload = {
+        items: orderItems,
+        customerName: activeSession?.customerName || null,
+        customerPhone: activeSession?.customerPhone || null,
+        sessionId: activeSession?.id || null,
+      };
+
+      console.log('Placing order with payload:', payload);
+      const response = await ordersAPI.placeOrder(payload);
       console.log('Order placed successfully:', response.data);
       
       clearCart();
@@ -189,6 +224,20 @@ export default function CartScreen() {
         </TouchableOpacity>
       </View>
 
+      {/* Active Session Banner */}
+      {hasActiveSession && (
+        <View className="mx-4 mb-3 bg-orange-500/10 rounded-xl px-4 py-3 flex-row items-center border border-orange-500/20">
+          <Ionicons name="person-circle" size={24} color="#f97316" />
+          <View className="ml-3 flex-1">
+            <Text className="text-orange-400 font-bold text-sm">{activeSession.customerName}</Text>
+            <Text className="text-orange-400/60 text-xs">{activeSession.customerPhone}</Text>
+          </View>
+          <View className="bg-green-500/20 px-2 py-1 rounded-full">
+            <Text className="text-green-400 text-[10px] font-bold">ACTIVE</Text>
+          </View>
+        </View>
+      )}
+
       {/* Cart Items */}
       <FlatList
         data={cart}
@@ -235,6 +284,14 @@ export default function CartScreen() {
           </View>
         </SafeAreaView>
       </View>
+
+      {/* Customer Info Modal - appears if no active session */}
+      <CustomerInfoModal 
+        visible={showCustomerModal}
+        onClose={() => setShowCustomerModal(false)}
+        onSubmit={handleCustomerSubmit}
+        loading={sessionStartLoading}
+      />
 
       {/* Checkout Confirmation Modal */}
       <CheckoutModal 
