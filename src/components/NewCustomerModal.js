@@ -17,7 +17,7 @@ export default function NewCustomerModal({ visible, onClose }) {
       return;
     }
 
-    addCustomer(customerName, customerPhone);
+    const newCustomer = addCustomer(customerName, customerPhone);
     setCustomerName('');
     setCustomerPhone('');
     onClose();

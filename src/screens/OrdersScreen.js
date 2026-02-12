@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { View, Text, FlatList, RefreshControl, ActivityIndicator, Alert, TouchableOpacity } from 'react-native';
+import { View, Text, FlatList, RefreshControl, ActivityIndicator, Alert, TouchableOpacity, TextInput } from 'react-native';
 import { ordersAPI } from '../api/client';
 import { Ionicons } from '@expo/vector-icons';
 import { format } from 'date-fns';
@@ -18,7 +18,10 @@ export default function OrdersScreen() {
   const [error, setError] = useState(null);
   const [expandedCustomer, setExpandedCustomer] = useState(null);
   const [showNewCustomerModal, setShowNewCustomerModal] = useState(false);
-  const { customers, switchCustomer, hasActiveCustomer, addCustomer } = useCustomer();
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterStatus, setFilterStatus] = useState('Active'); // 'All', 'Active', 'Inactive'
+  const [filterDropdownVisible, setFilterDropdownVisible] = useState(false);
+  const { customers, switchCustomer, hasActiveCustomer, addCustomer, toggleCustomerStatus } = useCustomer();
   const { socket, isConnected } = useSocket();
   const navigation = useNavigation();
 
@@ -167,6 +170,8 @@ export default function OrdersScreen() {
           cartTotal: 0,
           cartItemCount: 0,
           lastActivity: new Date(order.createdAt).getTime(),
+          isActive: true, // Default for non-local orders unless matched
+          localId: null,
         };
       }
       groups[key].orders.push(order);
@@ -178,7 +183,7 @@ export default function OrdersScreen() {
       }
     });
 
-    // 2. Merge local active customers
+    // 2. Merge local customers
     customers.forEach(localC => {
       const key = localC.name;
       if (!groups[key]) {
@@ -191,9 +196,13 @@ export default function OrdersScreen() {
           cartTotal: 0,
           cartItemCount: 0,
           lastActivity: new Date(localC.createdAt).getTime(),
+          isActive: localC.isActive !== false,
+          localId: localC.id,
         };
       } else {
         groups[key].isLocal = true;
+        groups[key].isActive = localC.isActive !== false;
+        groups[key].localId = localC.id;
       }
       
       // Calculate active cart info
@@ -202,16 +211,31 @@ export default function OrdersScreen() {
       groups[key].cartTotal = currentCartTotal;
       groups[key].cartItemCount = currentItemCount;
       
-      // Update activity if cart is newer? (Approximation)
-      // We don't track cart update time, but if they have items, bump priority?
       if (currentItemCount > 0) {
-        groups[key].lastActivity = Date.now(); // Active cart bumps to top
+        groups[key].lastActivity = Date.now(); 
       }
     });
 
+    let result = Object.values(groups);
+
+    // Filter by Status
+    if (filterStatus !== 'All') {
+      const showActive = filterStatus === 'Active';
+      result = result.filter(g => g.isActive === showActive);
+    }
+
+    // Filter by Search Query
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      result = result.filter(g => 
+        g.customerName.toLowerCase().includes(q) || 
+        (g.customerPhone && g.customerPhone.includes(q))
+      );
+    }
+
     // Sort groups: most recent activity first
-    return Object.values(groups).sort((a, b) => b.lastActivity - a.lastActivity);
-  }, [orders, customers]);
+    return result.sort((a, b) => b.lastActivity - a.lastActivity);
+  }, [orders, customers, filterStatus, searchQuery]);
 
   const renderOrderItems = (order) => {
     return (order.items || []).map((orderItem, index) => {
@@ -253,18 +277,34 @@ export default function OrdersScreen() {
     const hasCart = group.cartItemCount > 0;
 
     return (
-      <View className="bg-dark-200 rounded-xl mb-4 border border-dark-300 overflow-hidden">
+      <View className={`rounded-xl mb-4 border overflow-hidden ${group.isActive ? 'bg-dark-200 border-dark-300' : 'bg-dark-200 border-red-900/30 opacity-70'}`}>
         {/* Customer Header */}
         <TouchableOpacity 
           className="p-4 flex-row justify-between items-center"
-          onPress={() => setExpandedCustomer(isExpanded ? null : group.customerName)}
+          onPress={() => {
+             setExpandedCustomer(isExpanded ? null : group.customerName);
+             setFilterDropdownVisible(false); 
+          }}
           activeOpacity={0.7}
         >
           <View className="flex-1">
             <View className="flex-row items-center mb-1">
-              <Ionicons name="person-circle" size={22} color={group.isLocal ? "#22c55e" : "#f97316"} />
-              <Text className="text-white font-bold text-lg ml-2">{group.customerName}</Text>
-              {group.isLocal && (
+              {/* Icon Color Logic: Local=Green, Remote=Orange. If Inactive, greyed out? User said 'Online badge removed', implying Green vs Orange. */}
+              <Ionicons 
+                name="person-circle" 
+                size={22} 
+                color={!group.isActive ? "#666" : group.isLocal ? "#22c55e" : "#f97316"} 
+              />
+              <Text className={`text-white font-bold text-lg ml-2 ${!group.isActive && 'text-gray-500 line-through'}`}>{group.customerName}</Text>
+              
+              {!group.isActive && (
+                <View className="bg-red-500/20 px-2 py-0.5 rounded ml-2">
+                  <Text className="text-red-500 text-[10px] font-bold">INACTIVE</Text>
+                </View>
+              )}
+              
+              {/* ORIGINAL BEHAVIOR: Show ACTIVE for local customers if they are active */}
+              {group.isLocal && group.isActive && (
                 <View className="bg-green-500/20 px-2 py-0.5 rounded ml-2">
                   <Text className="text-green-500 text-[10px] font-bold">ACTIVE</Text>
                 </View>
@@ -287,17 +327,19 @@ export default function OrdersScreen() {
           </View>
 
           <View className="flex-row items-center gap-3">
-            {/* Add Button (Always visible) */}
-            <TouchableOpacity
-              onPress={(e) => {
-                e.stopPropagation();
-                handleAddItems(group.customerName, group.customerPhone);
-              }}
-              className="bg-primary/20 p-2 rounded-full"
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Ionicons name="add" size={20} color="#f97316" />
-            </TouchableOpacity>
+            {/* Add Button (Always visible if Active) */}
+            {group.isActive && (
+              <TouchableOpacity
+                onPress={(e) => {
+                  e.stopPropagation();
+                  handleAddItems(group.customerName, group.customerPhone);
+                }}
+                className="bg-primary/20 p-2 rounded-full"
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <Ionicons name="add" size={20} color="#f97316" />
+              </TouchableOpacity>
+            )}
 
             <View className="items-end">
               <Text className="text-white font-extrabold text-lg">
@@ -317,7 +359,7 @@ export default function OrdersScreen() {
         {isExpanded && (
           <View className="border-t border-dark-300">
             {/* Active Cart Banner */}
-            {hasCart && (
+            {hasCart && group.isActive && (
                 <TouchableOpacity
                     onPress={() => handleAddItems(group.customerName, group.customerPhone)}
                     className="bg-primary/10 p-3 flex-row justify-between items-center border-b border-dark-400"
@@ -333,7 +375,7 @@ export default function OrdersScreen() {
                 </TouchableOpacity>
             )}
 
-            {group.orders.length === 0 && !hasCart && (
+            {group.orders.length === 0 && !hasCart && group.isActive && (
                 <View className="p-4 items-center">
                     <Text className="text-gray-500 text-sm">No orders placed yet.</Text>
                     <TouchableOpacity 
@@ -383,14 +425,34 @@ export default function OrdersScreen() {
               );
             })}
 
-            {/* Add Items Button */}
-            <TouchableOpacity 
-              className="border-t border-dark-300 p-3 flex-row justify-center items-center bg-primary/5"
-              onPress={() => handleAddItems(group.customerName, group.customerPhone)}
-            >
-              <Ionicons name="add-circle" size={18} color="#f97316" />
-              <Text className="text-primary font-bold text-sm ml-2">Add More Items</Text>
-            </TouchableOpacity>
+            {/* Actions Footer */}
+             {group.isLocal && (
+                <View className="border-t border-dark-300 flex-row">
+                   {/* Toggle Status (Mark Inactive/Active) */}
+                   <TouchableOpacity 
+                      className={`flex-1 p-3 flex-row justify-center items-center ${group.isActive ? 'bg-red-500/10' : 'bg-green-500/10'} border-r border-dark-300`}
+                      onPress={() => {
+                        if (group.localId) toggleCustomerStatus(group.localId);
+                      }}
+                   >
+                     <Ionicons name={group.isActive ? "power" : "refresh"} size={18} color={group.isActive ? "#ef4444" : "#22c55e"} />
+                     <Text className={`font-bold text-sm ml-2 ${group.isActive ? 'text-red-500' : 'text-green-500'}`}>
+                        {group.isActive ? 'End Session' : 'Reactivate'}
+                     </Text>
+                   </TouchableOpacity>
+
+                   {/* Add Items (Only if Active) */}
+                   {group.isActive && (
+                      <TouchableOpacity 
+                        className="flex-1 p-3 flex-row justify-center items-center bg-primary/5"
+                        onPress={() => handleAddItems(group.customerName, group.customerPhone)}
+                      >
+                        <Ionicons name="add-circle" size={18} color="#f97316" />
+                        <Text className="text-primary font-bold text-sm ml-2">Add Items</Text>
+                      </TouchableOpacity>
+                   )}
+                </View>
+             )}
           </View>
         )}
       </View>
@@ -400,11 +462,12 @@ export default function OrdersScreen() {
   return (
     <SafeAreaView className="flex-1 bg-dark" edges={['top']}>
       <View className="px-4 py-3 bg-dark border-b border-dark-200 mb-2">
-        <View className="flex-row justify-between items-center">
+        {/* Header with Connection Status */}
+        <View className="flex-row justify-between items-center mb-4">
           <View>
             <Text className="text-white text-2xl font-bold">Dashboard</Text>
             <Text className="text-gray-500 text-xs mt-1">
-              {groupedOrders.length} active customer{groupedOrders.length !== 1 ? 's' : ''}
+              {groupedOrders.length} {filterStatus === 'All' ? 'total' : filterStatus.toLowerCase()} customer{groupedOrders.length !== 1 ? 's' : ''}
             </Text>
           </View>
           <View className="flex-row items-center gap-2">
@@ -415,7 +478,7 @@ export default function OrdersScreen() {
               <Ionicons name="add" size={18} color="white" />
               <Text className="text-white text-xs font-bold ml-1">New Customer</Text>
             </TouchableOpacity>
-            {/* Connection indicator */}
+
             <View className={`flex-row items-center ${isConnected ? 'bg-green-500/10' : 'bg-red-500/10'} px-2 py-1 rounded-full`}>
                 <View className={`w-2 h-2 rounded-full mr-1 ${isConnected ? 'bg-green-500' : 'bg-red-500'}`} />
                 <Text className={`text-[10px] font-bold ${isConnected ? 'text-green-500' : 'text-red-500'}`}>
@@ -423,6 +486,63 @@ export default function OrdersScreen() {
                 </Text>
             </View>
           </View>
+        </View>
+
+        {/* Search & Filter Row */}
+        <View className="flex-row gap-2 mb-3 bg-dark-200 p-1 rounded-xl border border-dark-300 z-50">
+           {/* Search Input */}
+           <View className="flex-1 flex-row items-center px-2">
+              <Ionicons name="search" size={18} color="#666" />
+              <TextInput
+                  className="flex-1 ml-2 text-white h-full py-2"
+                  placeholder="Search customers..."
+                  placeholderTextColor="#666"
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                  style={{ color: 'white' }} 
+               />
+               {searchQuery.length > 0 && (
+                  <TouchableOpacity onPress={() => setSearchQuery('')}>
+                    <Ionicons name="close-circle" size={16} color="#666" />
+                  </TouchableOpacity>
+               )}
+           </View>
+
+           {/* Filter Dropdown Trigger */}
+           <View className="relative">
+              <TouchableOpacity 
+                onPress={() => setFilterDropdownVisible(!filterDropdownVisible)}
+                className="flex-row items-center bg-dark-300 px-3 py-2 rounded-lg border border-dark-400"
+              >
+                <Text className={`text-xs font-bold mr-1 ${filterStatus === 'Active' ? 'text-green-500' : filterStatus === 'Inactive' ? 'text-red-500' : 'text-white'}`}>
+                  {filterStatus}
+                </Text>
+                <Ionicons name="chevron-down" size={14} color="#999" />
+              </TouchableOpacity>
+
+              {/* Dropdown Menu (Simulated) */}
+              {filterDropdownVisible && (
+                <View className="absolute top-10 right-0 w-32 bg-dark-300 rounded-xl border border-dark-400 shadow-xl z-50 overflow-hidden">
+                  {['Active', 'All', 'Inactive'].map((status) => (
+                    <TouchableOpacity
+                      key={status}
+                      onPress={() => {
+                        setFilterStatus(status);
+                        setFilterDropdownVisible(false);
+                      }}
+                      className={`p-3 border-b border-dark-400 flex-row items-center justify-between ${filterStatus === status ? 'bg-dark-400' : ''}`}
+                    >
+                      <Text className={`text-xs font-bold ${
+                        status === 'Active' ? 'text-green-500' : status === 'Inactive' ? 'text-red-500' : 'text-gray-300'
+                      }`}>
+                        {status}
+                      </Text>
+                      {filterStatus === status && <Ionicons name="checkmark" size={14} color="white" />}
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+           </View>
         </View>
       </View>
       

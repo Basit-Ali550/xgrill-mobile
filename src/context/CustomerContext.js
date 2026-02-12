@@ -17,6 +17,7 @@ export function CustomerProvider({ children }) {
       phone: (phone || '').trim(),
       cart: [],
       createdAt: new Date().toISOString(),
+      isActive: true,
     };
     setCustomers(prev => [...prev, newCustomer]);
     setActiveCustomerId(id);
@@ -25,6 +26,12 @@ export function CustomerProvider({ children }) {
 
   const switchCustomer = useCallback((id) => {
     setActiveCustomerId(id);
+  }, []);
+
+  const toggleCustomerStatus = useCallback((id) => {
+    setCustomers(prev => prev.map(c => 
+      c.id === id ? { ...c, isActive: !c.isActive } : c
+    ));
   }, []);
 
   const removeCustomer = useCallback((id) => {
@@ -117,6 +124,7 @@ export function CustomerProvider({ children }) {
     hasActiveCustomer,
     addCustomer,
     switchCustomer,
+    toggleCustomerStatus,
     removeCustomer,
     goBackToDashboard,
 
