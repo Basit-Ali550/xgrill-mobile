@@ -12,39 +12,59 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-// Categories for filter chips
-const CATEGORIES = ['All', 'Burgers', 'Pizza', 'Drinks', 'Sides', 'Desserts', 'Combo'];
-
-// Generate simulated rating for a product (consistent per product)
-const getSimulatedRating = (id) => {
-  const hash = id.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
-  return (4.0 + (hash % 10) / 10).toFixed(1);
+// Derived filter lists
+const getUniqueValues = (items, key) => {
+  const values = items.map(item => item[key]).filter(Boolean);
+  return ['All', ...new Set(values)];
 };
 
 export default function HomeScreen() {
   const [activeTab, setActiveTab] = useState('Menu');
-  const [items, setItems] = useState([]);
-  const [filteredItems, setFilteredItems] = useState([]);
+  const [items, setItems] = useState([]); // Raw items from API
+  const [filteredItems, setFilteredItems] = useState([]); // Display items
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
+  
+  // Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [activeUnit, setActiveUnit] = useState('All');
+  const [activeSize, setActiveSize] = useState('All');
+
   const [likedItems, setLikedItems] = useState({});
   const { addToCart } = useCart();
   const navigation = useNavigation();
   
   const fetchingRef = useRef(false);
-  const searchTimeoutRef = useRef(null);
 
-  // Load liked items from AsyncStorage
+  // Derived Filter Options
+  const categories = React.useMemo(() => {
+    if (activeTab === 'Deals') return [];
+    return getUniqueValues(items, 'category');
+  }, [items, activeTab]);
+
+  const units = React.useMemo(() => {
+    if (activeTab !== 'Retail') return [];
+    return getUniqueValues(items, 'unitType');
+  }, [items, activeTab]);
+
+  const sizes = React.useMemo(() => {
+    if (activeTab === 'Deals') return [];
+    // For Menu (products), sizes are in variants
+    // For Retail, assuming size is in variants or part of name/unit. 
+    // Data mapping for Retail needs to include sizes if available.
+    // Let's extract size from variants if checking raw products, or mapping.
+    const allSizes = items.flatMap(item => item.variants?.map(v => v.size) || []).filter(Boolean);
+    return ['All', ...new Set(allSizes)];
+  }, [items, activeTab]);
+
+  // Load liked items
   useEffect(() => {
     const loadLikedItems = async () => {
       try {
         const stored = await AsyncStorage.getItem('likedItems');
-        if (stored) {
-          setLikedItems(JSON.parse(stored));
-        }
+        if (stored) setLikedItems(JSON.parse(stored));
       } catch (err) {
         console.error('Error loading liked items:', err);
       }
@@ -52,7 +72,6 @@ export default function HomeScreen() {
     loadLikedItems();
   }, []);
 
-  // Save liked items to AsyncStorage
   const saveLikedItems = async (newLikedItems) => {
     try {
       await AsyncStorage.setItem('likedItems', JSON.stringify(newLikedItems));
@@ -69,7 +88,7 @@ export default function HomeScreen() {
     });
   }, []);
 
-  const fetchItems = useCallback(async (tab, search = '', category = 'All') => {
+  const fetchItems = useCallback(async (tab) => {
     if (fetchingRef.current) return;
     fetchingRef.current = true;
     
@@ -77,17 +96,17 @@ export default function HomeScreen() {
       setLoading(true);
       setError(null);
       let res;
+      let rawItems = [];
       
       if (tab === 'Deals') {
         res = await dealsAPI.getAll();
-        const deals = res.data?.data || [];
-        setItems(deals.filter(d => d.isActive));
-        setFilteredItems(deals.filter(d => d.isActive));
+        rawItems = (res.data?.data || []).filter(d => d.isActive);
 
       } else if (tab === 'Retail') {
         res = await inventoryAPI.getAll();
         const inventoryItems = res.data?.data || [];
         
+        // Filter valid sale items
         const saleItems = inventoryItems.filter(item => 
           item.product && 
           item.product.isServiceSupply !== true && 
@@ -95,7 +114,7 @@ export default function HomeScreen() {
           item.quantity > 0
         );
         
-        const retailItems = saleItems.map(item => ({
+        rawItems = saleItems.map(item => ({
           id: item.product.id,
           inventoryId: item.id,
           name: item.product.name,
@@ -106,27 +125,21 @@ export default function HomeScreen() {
           unitType: item.product.unitType,
           quantity: item.quantity,
           lowStockThreshold: item.lowStockThreshold,
+          variants: item.product.variants, // Include variants for size filtering
           isRetail: true,
         }));
-        
-        setItems(retailItems);
-        setFilteredItems(retailItems);
 
       } else {
-        // Menu - use search if provided
-        const params = {};
-        if (search) params.search = search;
-        if (category !== 'All') params.category = category;
-        
-        res = await productsAPI.getAll(params);
+        // Menu - Fetch ALL for client-side filtering
+        res = await productsAPI.getAll({});
         const allProducts = res.data?.data || [];
-        const menuItems = allProducts.filter(p => 
+        rawItems = allProducts.filter(p => 
           !p.isInventoryOnly && 
           p.isActive !== false
         );
-        setItems(menuItems);
-        setFilteredItems(menuItems);
       }
+      
+      setItems(rawItems);
     } catch (err) {
       console.error("Error fetching items:", err);
       setError("Failed to load items. Please pull to refresh.");
@@ -137,34 +150,51 @@ export default function HomeScreen() {
     }
   }, []);
 
+  // Initial Fetch on Tab Change
   useEffect(() => {
     fetchItems(activeTab);
+    // Reset filters on tab change
+    setSelectedCategory('All');
+    setActiveUnit('All');
+    setActiveSize('All');
+    setSearchQuery('');
   }, [activeTab, fetchItems]);
 
-  // Debounced search
+  // Client-side Filtering Logic
   useEffect(() => {
-    if (activeTab !== 'Menu') return;
-    
-    if (searchTimeoutRef.current) {
-      clearTimeout(searchTimeoutRef.current);
-    }
-    
-    searchTimeoutRef.current = setTimeout(() => {
-      if (searchQuery || selectedCategory !== 'All') {
-        fetchItems('Menu', searchQuery, selectedCategory);
-      } else if (searchQuery === '' && selectedCategory === 'All') {
-        fetchItems('Menu');
-      }
-    }, 500);
+    let result = items;
 
-    return () => clearTimeout(searchTimeoutRef.current);
-  }, [searchQuery, selectedCategory]);
+    // 1. Search (Menu only usually, but good for all?)
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      result = result.filter(item => item.name.toLowerCase().includes(q));
+    }
+
+    // 2. Category
+    if (selectedCategory !== 'All') {
+      result = result.filter(item => item.category === selectedCategory);
+    }
+
+    // 3. Unit (Retail only)
+    if (activeTab === 'Retail' && activeUnit !== 'All') {
+      result = result.filter(item => item.unitType === activeUnit);
+    }
+
+    // 4. Size (Menu & Retail)
+    if (activeSize !== 'All') {
+      result = result.filter(item => 
+         item.variants?.some(v => v.size === activeSize)
+      );
+    }
+
+    setFilteredItems(result);
+  }, [items, searchQuery, selectedCategory, activeUnit, activeSize, activeTab]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     fetchingRef.current = false;
-    fetchItems(activeTab, searchQuery, selectedCategory);
-  }, [activeTab, fetchItems, searchQuery, selectedCategory]);
+    fetchItems(activeTab);
+  }, [activeTab, fetchItems]);
 
   const handleAddToCart = useCallback((item) => {
     addToCart({
@@ -458,52 +488,107 @@ export default function HomeScreen() {
         ))}
       </View>
 
-      {/* Search Bar (Menu tab only) */}
-      {activeTab === 'Menu' && (
-        <View className="px-4 pb-3">
-          <View className="flex-row items-center bg-dark-200 rounded-xl px-4 border border-dark-300">
-            <Ionicons name="search" size={20} color="#9ca3af" />
-            <TextInput
-              className="flex-1 py-3 px-3 text-white"
-              placeholder="Search menu..."
-              placeholderTextColor="#6b7280"
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-            />
-            {searchQuery.length > 0 && (
-              <TouchableOpacity onPress={() => setSearchQuery('')}>
-                <Ionicons name="close-circle" size={20} color="#9ca3af" />
-              </TouchableOpacity>
-            )}
-          </View>
-          
-          {/* Category Chips */}
+      {/* Search & Filters */}
+      <View className="px-4 pb-3">
+        {/* Search Bar */}
+        <View className="flex-row items-center bg-dark-200 rounded-xl px-4 border border-dark-300 mb-3">
+          <Ionicons name="search" size={20} color="#9ca3af" />
+          <TextInput
+            className="flex-1 py-3 px-3 text-white"
+            placeholder={`Search ${activeTab.toLowerCase()}...`}
+            placeholderTextColor="#6b7280"
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+          />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity onPress={() => setSearchQuery('')}>
+              <Ionicons name="close-circle" size={20} color="#9ca3af" />
+            </TouchableOpacity>
+          )}
+        </View>
+        
+        {/* Filter Rows */}
+        <ScrollView 
+          horizontal 
+          showsHorizontalScrollIndicator={false}
+          className="mb-2"
+          contentContainerStyle={{ paddingRight: 16 }}
+        >
+          {/* Categories */}
+          {categories.length > 1 && categories.map((cat) => (
+            <TouchableOpacity
+              key={`cat-${cat}`}
+              onPress={() => setSelectedCategory(cat === selectedCategory ? 'All' : cat)}
+              className={`mr-2 px-4 py-2 rounded-full border ${
+                selectedCategory === cat 
+                  ? 'bg-primary border-primary' 
+                  : 'bg-dark-200 border-dark-300'
+              }`}
+            >
+              <Text className={`font-medium ${
+                selectedCategory === cat ? 'text-white' : 'text-gray-400'
+              }`}>
+                {cat}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+
+        {/* Units (Retail) */}
+        {units.length > 1 && (
           <ScrollView 
             horizontal 
             showsHorizontalScrollIndicator={false}
-            className="mt-3"
+            className="mb-2"
             contentContainerStyle={{ paddingRight: 16 }}
           >
-            {CATEGORIES.map((cat) => (
+            {units.map((unit) => (
               <TouchableOpacity
-                key={cat}
-                onPress={() => setSelectedCategory(cat)}
-                className={`mr-2 px-4 py-2 rounded-full ${
-                  selectedCategory === cat 
-                    ? 'bg-primary' 
-                    : 'bg-dark-200 border border-dark-300'
+                key={`unit-${unit}`}
+                onPress={() => setActiveUnit(unit === activeUnit ? 'All' : unit)}
+                className={`mr-2 px-3 py-1.5 rounded-full border ${
+                  activeUnit === unit 
+                    ? 'bg-green-600 border-green-600' 
+                    : 'bg-dark-200 border-dark-300'
                 }`}
               >
-                <Text className={`font-medium ${
-                  selectedCategory === cat ? 'text-white' : 'text-gray-400'
+                <Text className={`text-xs font-medium ${
+                  activeUnit === unit ? 'text-white' : 'text-gray-400'
                 }`}>
-                  {cat}
+                  {unit}
                 </Text>
               </TouchableOpacity>
             ))}
           </ScrollView>
-        </View>
-      )}
+        )}
+
+        {/* Sizes */}
+        {sizes.length > 1 && (
+          <ScrollView 
+            horizontal 
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingRight: 16 }}
+          >
+            {sizes.map((size) => (
+              <TouchableOpacity
+                key={`size-${size}`}
+                onPress={() => setActiveSize(size === activeSize ? 'All' : size)}
+                className={`mr-2 px-3 py-1.5 rounded-full border ${
+                  activeSize === size 
+                    ? 'bg-purple-600 border-purple-600' 
+                    : 'bg-dark-200 border-dark-300'
+                }`}
+              >
+                <Text className={`text-xs font-medium ${
+                  activeSize === size ? 'text-white' : 'text-gray-400'
+                }`}>
+                  {size}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        )}
+      </View>
 
       {/* Content */}
       {error ? (
