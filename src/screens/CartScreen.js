@@ -3,57 +3,34 @@ import React, { useState } from 'react';
 import { View, Text, FlatList, TouchableOpacity, Image, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useCart } from '../context/CartContext';
-import { useSession } from '../context/SessionContext';
+import { useCustomer } from '../context/CustomerContext';
 import { ordersAPI } from '../api/client';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import CheckoutModal from '../components/CheckoutModal';
 import OrderSuccessModal from '../components/OrderSuccessModal';
-import CustomerInfoModal from '../components/CustomerInfoModal';
 
 export default function CartScreen() {
-  const { cart, removeFromCart, updateQuantity, clearCart, total } = useCart();
-  const { activeSession, hasActiveSession, startSession } = useSession();
+  const { cart, removeFromCart, updateQuantity, clearCart, total, activeCustomer, hasActiveCustomer } = useCustomer();
   const [loading, setLoading] = useState(false);
   const [showCheckoutModal, setShowCheckoutModal] = useState(false);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
-  const [showCustomerModal, setShowCustomerModal] = useState(false);
-  const [sessionStartLoading, setSessionStartLoading] = useState(false);
   const navigation = useNavigation();
 
   const handleCheckout = () => {
     if (cart.length === 0) return;
     
-    // If no active session, prompt for customer info first
-    if (!hasActiveSession) {
-      setShowCustomerModal(true);
+    if (!hasActiveCustomer) {
+      Alert.alert("No Customer", "Please go back to the Customers dashboard and select or add a customer first.");
       return;
     }
     
-    // Active session exists, proceed to checkout confirmation
     setShowCheckoutModal(true);
   };
 
-  const handleCustomerSubmit = async (name, phone) => {
-    setSessionStartLoading(true);
-    try {
-      await startSession(name, phone);
-      setShowCustomerModal(false);
-      // Now show checkout modal
-      setShowCheckoutModal(true);
-    } catch (error) {
-      Alert.alert('Error', 'Failed to start session. ' + (error.message || ''));
-    } finally {
-      setSessionStartLoading(false);
-    }
-  };
-
   const confirmOrder = async () => {
-    console.log('=== CONFIRM ORDER STARTED ===');
     setLoading(true);
     try {
-      // Backend expects productId or dealId, not product
       const orderItems = cart.map(item => {
         if (item.isDeal) {
           return {
@@ -67,23 +44,16 @@ export default function CartScreen() {
         };
       });
 
-      // Build payload with session info
       const payload = {
         items: orderItems,
-        customerName: activeSession?.customerName || null,
-        customerPhone: activeSession?.customerPhone || null,
-        sessionId: activeSession?.id || null,
+        customerName: activeCustomer?.name || null,
+        customerPhone: activeCustomer?.phone || null,
       };
 
-      console.log('Placing order with payload:', payload);
-      const response = await ordersAPI.placeOrder(payload);
-      console.log('Order placed successfully:', response.data);
+      await ordersAPI.placeOrder(payload);
       
       clearCart();
       setShowCheckoutModal(false);
-      
-      console.log('=== SHOWING SUCCESS MODAL ===');
-      // Show fireworks celebration
       setShowSuccessModal(true);
     } catch (error) {
       console.error('Order failed:', error);
@@ -98,7 +68,7 @@ export default function CartScreen() {
     const isLast = index === cart.length - 1;
     
     return (
-      <View className={`bg-dark-200 rounded-2xl mb-4 overflow-hidden border border-dark-300 ${!isLast ? '' : ''}`}>
+      <View className={`bg-dark-200 rounded-2xl mb-4 overflow-hidden border border-dark-300`}>
         {/* Item Header with Image */}
         <View className="flex-row">
           <View className="relative">
@@ -162,7 +132,7 @@ export default function CartScreen() {
     );
   };
 
-  // Empty Cart State - but still show success modal if order was just placed
+  // Empty Cart State
   if (cart.length === 0 && !showSuccessModal) {
     return (
       <SafeAreaView className="flex-1 bg-dark" edges={['top']}>
@@ -172,7 +142,9 @@ export default function CartScreen() {
           </View>
           <Text className="text-white text-2xl font-bold mb-2">Your Cart is Empty</Text>
           <Text className="text-gray-500 text-center mb-8 px-8">
-            Looks like you haven't added any delicious items to your cart yet.
+            {hasActiveCustomer 
+              ? `Add items for ${activeCustomer.name} from the menu.`
+              : 'Looks like you haven\'t added any delicious items to your cart yet.'}
           </Text>
           <TouchableOpacity 
             className="flex-row items-center bg-primary px-8 py-4 rounded-2xl"
@@ -183,12 +155,9 @@ export default function CartScreen() {
           </TouchableOpacity>
         </View>
         
-        {/* Order Success Modal - needed here too */}
         <OrderSuccessModal 
           visible={showSuccessModal}
-          onClose={() => {
-            setShowSuccessModal(false);
-          }}
+          onClose={() => setShowSuccessModal(false)}
           onViewOrders={() => {
             setShowSuccessModal(false);
             navigation.navigate('Orders');
@@ -224,13 +193,15 @@ export default function CartScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* Active Session Banner */}
-      {hasActiveSession && (
+      {/* Active Customer Banner */}
+      {hasActiveCustomer && (
         <View className="mx-4 mb-3 bg-orange-500/10 rounded-xl px-4 py-3 flex-row items-center border border-orange-500/20">
           <Ionicons name="person-circle" size={24} color="#f97316" />
           <View className="ml-3 flex-1">
-            <Text className="text-orange-400 font-bold text-sm">{activeSession.customerName}</Text>
-            <Text className="text-orange-400/60 text-xs">{activeSession.customerPhone}</Text>
+            <Text className="text-orange-400 font-bold text-sm">{activeCustomer.name}</Text>
+            {activeCustomer.phone ? (
+              <Text className="text-orange-400/60 text-xs">{activeCustomer.phone}</Text>
+            ) : null}
           </View>
           <View className="bg-green-500/20 px-2 py-1 rounded-full">
             <Text className="text-green-400 text-[10px] font-bold">ACTIVE</Text>
@@ -285,14 +256,6 @@ export default function CartScreen() {
         </SafeAreaView>
       </View>
 
-      {/* Customer Info Modal - appears if no active session */}
-      <CustomerInfoModal 
-        visible={showCustomerModal}
-        onClose={() => setShowCustomerModal(false)}
-        onSubmit={handleCustomerSubmit}
-        loading={sessionStartLoading}
-      />
-
       {/* Checkout Confirmation Modal */}
       <CheckoutModal 
         visible={showCheckoutModal}
@@ -306,9 +269,7 @@ export default function CartScreen() {
       {/* Order Success Celebration Modal */}
       <OrderSuccessModal 
         visible={showSuccessModal}
-        onClose={() => {
-          setShowSuccessModal(false);
-        }}
+        onClose={() => setShowSuccessModal(false)}
         onViewOrders={() => {
           setShowSuccessModal(false);
           navigation.navigate('Orders');

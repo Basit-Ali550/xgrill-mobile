@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useCart } from '../context/CartContext';
+import { useCustomer } from '../context/CustomerContext';
 import { useNavigation } from '@react-navigation/native';
 
 const { width, height } = Dimensions.get('window');
@@ -18,7 +18,7 @@ const getSimulatedRating = (id) => {
 
 export default function DealDetailScreen({ route }) {
   const { item } = route.params;
-  const { addToCart } = useCart();
+  const { addToCart } = useCustomer();
   const navigation = useNavigation();
   const [adding, setAdding] = useState(false);
   const [isLiked, setIsLiked] = useState(false);

@@ -1,37 +1,33 @@
 
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, FlatList, RefreshControl, ActivityIndicator } from 'react-native';
-import { ordersAPI, sessionsAPI } from '../api/client';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { View, Text, FlatList, RefreshControl, ActivityIndicator, Alert, TouchableOpacity } from 'react-native';
+import { ordersAPI } from '../api/client';
 import { Ionicons } from '@expo/vector-icons';
 import { format } from 'date-fns';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useSession } from '../context/SessionContext';
+import { useCustomer } from '../context/CustomerContext';
 import { useSocket } from '../context/SocketContext';
+import { useNavigation } from '@react-navigation/native';
+
+import NewCustomerModal from '../components/NewCustomerModal';
 
 export default function OrdersScreen() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
-  const [grandTotal, setGrandTotal] = useState(0);
-  const { activeSession, hasActiveSession, autoEndSession } = useSession();
+  const [expandedCustomer, setExpandedCustomer] = useState(null);
+  const [showNewCustomerModal, setShowNewCustomerModal] = useState(false);
+  const { customers, switchCustomer, hasActiveCustomer } = useCustomer();
   const { socket, isConnected } = useSocket();
+  const navigation = useNavigation();
 
   const fetchOrders = async () => {
     try {
       setError(null);
-      
-      if (hasActiveSession && activeSession?.id) {
-        // Fetch session orders (grouped by customer)
-        const res = await sessionsAPI.get(activeSession.id);
-        const sessionData = res.data?.data;
-        setOrders(sessionData?.orders || []);
-        setGrandTotal(sessionData?.grandTotal || 0);
-      } else {
-        // No active session — clear data for next customer
-        setOrders([]);
-        setGrandTotal(0);
-      }
+      const res = await ordersAPI.getMyOrders();
+      const allOrders = res.data?.data || [];
+      setOrders(allOrders);
     } catch (err) {
       console.error("Error fetching orders:", err);
       setError("Failed to load orders. Please pull to refresh.");
@@ -43,15 +39,13 @@ export default function OrdersScreen() {
 
   useEffect(() => {
     fetchOrders();
-  }, [activeSession]);
+  }, []);
 
   // ─── Real-time socket listeners ───────────────────────────
   useEffect(() => {
     if (!socket) return;
 
-    // When admin updates any order status
     const handleStatusUpdate = (data) => {
-      console.log('📡 Real-time status update:', data);
       setOrders(prev => 
         prev.map(order => 
           order.id === data.orderId 
@@ -59,123 +53,263 @@ export default function OrdersScreen() {
             : order
         )
       );
-      fetchOrders(); // Ensure sync
     };
 
-    // When our own order is updated (more specific)
-    const handleMyOrderUpdate = (data) => {
-      console.log('📡 My order updated:', data);
-      setOrders(prev => 
-        prev.map(order =>
-          order.id === data.orderId
-            ? { ...order, status: data.status }
-            : order
-        )
-      );
-      fetchOrders(); // Ensure sync
-    };
-
-    // When a new order is received
     const handleNewOrder = (order) => {
-      console.log('📡 New order received:', order);
-      // Only add if belongs to our session
-      if (hasActiveSession && order.sessionId === activeSession?.id) {
-        setOrders(prev => {
-          if (prev.find(o => o.id === order.id)) return prev;
-          return [order, ...prev];
-        });
-        setGrandTotal(prev => prev + (order.totalAmount || 0));
-        fetchOrders(); // Ensure sync
-      }
+      setOrders(prev => {
+        if (prev.find(o => o.id === order.id)) return prev;
+        return [order, ...prev];
+      });
     };
 
     socket.on('order_status_update', handleStatusUpdate);
-    socket.on('my_order_updated', handleMyOrderUpdate);
+    socket.on('my_order_updated', handleStatusUpdate);
     socket.on('new_order', handleNewOrder);
-
-    // Session completed by admin (all orders paid)
-    const handleSessionCompleted = (data) => {
-      console.log('🏁 Session completed:', data);
-      if (hasActiveSession && data.sessionId === activeSession?.id) {
-        // Auto-end session on mobile
-        autoEndSession(data);
-      }
-    };
-    socket.on('session_completed', handleSessionCompleted);
 
     return () => {
       socket.off('order_status_update', handleStatusUpdate);
-      socket.off('my_order_updated', handleMyOrderUpdate);
+      socket.off('my_order_updated', handleStatusUpdate);
       socket.off('new_order', handleNewOrder);
-      socket.off('session_completed', handleSessionCompleted);
     };
-  }, [socket, hasActiveSession, activeSession]);
+  }, [socket]);
 
   const onRefresh = () => {
     setRefreshing(true);
     fetchOrders();
   };
 
+  const handleRemoveItem = async (orderId, itemId, createdAt) => {
+    const timeDiff = Date.now() - new Date(createdAt).getTime();
+    const threeMinutes = 3 * 60 * 1000;
+
+    if (timeDiff > threeMinutes) {
+      Alert.alert("Time Limit Exceeded", "You cannot remove items after 3 minutes of order placement.");
+      return;
+    }
+
+    Alert.alert(
+      "Remove Item",
+      "Are you sure you want to remove this item?",
+      [
+        { text: "Cancel", style: "cancel" },
+        { 
+          text: "Remove", 
+          style: "destructive", 
+          onPress: async () => {
+            try {
+              setLoading(true);
+              await ordersAPI.deleteItem(orderId, itemId);
+              fetchOrders();
+              Alert.alert("Success", "Item removed successfully.");
+            } catch (err) {
+              console.error("Remove item error:", err);
+              Alert.alert("Error", err.message || "Failed to remove item.");
+            } finally {
+              setLoading(false);
+            }
+          }
+        }
+      ]
+    );
+  };
+
+  const handleAddItems = (customerName, customerPhone) => {
+    // Find local customer by name and switch to them
+    const localCustomer = customers.find(c => c.name === customerName);
+    
+    if (localCustomer) {
+      switchCustomer(localCustomer.id);
+    } else {
+      // If customer not in local list (e.g. app restart), add them back/revive session
+      // addCustomer sets active ID automatically
+      addCustomer(customerName, customerPhone || '');
+    }
+    navigation.navigate('Menu');
+  };
+
   const getStatusConfig = (status) => {
     switch (status?.toUpperCase()) {
       case 'DELIVERED':
-        return { color: 'text-green-500', bg: 'bg-green-500/10', icon: 'checkmark-circle', label: 'Delivered' };
+        return { color: '#22c55e', bg: 'bg-green-500/10', icon: 'checkmark-circle', label: 'Delivered', textColor: 'text-green-500' };
       case 'COMPLETED':
-        return { color: 'text-teal-500', bg: 'bg-teal-500/10', icon: 'checkmark-done-circle', label: 'Completed' };
+        return { color: '#14b8a6', bg: 'bg-teal-500/10', icon: 'checkmark-done-circle', label: 'Completed', textColor: 'text-teal-500' };
       case 'CANCELLED':
-        return { color: 'text-red-500', bg: 'bg-red-500/10', icon: 'close-circle', label: 'Cancelled' };
+        return { color: '#ef4444', bg: 'bg-red-500/10', icon: 'close-circle', label: 'Cancelled', textColor: 'text-red-500' };
       case 'PENDING':
-        return { color: 'text-orange-500', bg: 'bg-orange-500/10', icon: 'time', label: 'Pending' };
+        return { color: '#f97316', bg: 'bg-orange-500/10', icon: 'time', label: 'Pending', textColor: 'text-orange-500' };
       case 'PREPARING':
-        return { color: 'text-blue-500', bg: 'bg-blue-500/10', icon: 'flame', label: 'Preparing' };
+        return { color: '#3b82f6', bg: 'bg-blue-500/10', icon: 'flame', label: 'Preparing', textColor: 'text-blue-500' };
       case 'PREPARED':
-        return { color: 'text-purple-500', bg: 'bg-purple-500/10', icon: 'checkmark-done', label: 'Ready' };
+        return { color: '#a855f7', bg: 'bg-purple-500/10', icon: 'checkmark-done', label: 'Ready', textColor: 'text-purple-500' };
       case 'OUT_FOR_DELIVERY':
-        return { color: 'text-cyan-500', bg: 'bg-cyan-500/10', icon: 'bicycle', label: 'On the Way' };
+        return { color: '#06b6d4', bg: 'bg-cyan-500/10', icon: 'bicycle', label: 'On the Way', textColor: 'text-cyan-500' };
       default:
-        return { color: 'text-gray-400', bg: 'bg-gray-500/10', icon: 'help-circle', label: status || 'Unknown' };
+        return { color: '#9ca3af', bg: 'bg-gray-500/10', icon: 'help-circle', label: status || 'Unknown', textColor: 'text-gray-400' };
     }
   };
 
-  const renderItem = ({ item }) => {
-    const statusConfig = getStatusConfig(item.status);
-    
+  // ─── Group orders by customerName ─────────────────────────
+  const groupedOrders = useMemo(() => {
+    const groups = {};
+    orders.forEach(order => {
+      const key = order.customerName || 'Unknown Customer';
+      if (!groups[key]) {
+        groups[key] = {
+          customerName: key,
+          customerPhone: order.customerPhone || order.phone || '',
+          orders: [],
+          grandTotal: 0,
+        };
+      }
+      groups[key].orders.push(order);
+      groups[key].grandTotal += order.totalAmount || 0;
+    });
+
+    // Sort groups: most recent order first
+    return Object.values(groups).sort((a, b) => {
+      const aLatest = Math.max(...a.orders.map(o => new Date(o.createdAt).getTime()));
+      const bLatest = Math.max(...b.orders.map(o => new Date(o.createdAt).getTime()));
+      return bLatest - aLatest;
+    });
+  }, [orders]);
+
+  const renderOrderItems = (order) => {
+    return (order.items || []).map((orderItem, index) => {
+      const product = orderItem.product || orderItem.deal;
+      const name = product?.name || "Unknown Item";
+      const qty = orderItem.quantity || 1;
+      const price = orderItem.price || product?.basePrice || product?.dealPrice || 0;
+
+      return (
+        <View key={`${order.id}-${index}`} className="flex-row justify-between items-center mb-1.5">
+          <View className="flex-1 mr-2">
+            <Text className="text-gray-300 text-sm">{qty}x {name}</Text>
+          </View>
+          <Text className="text-gray-500 text-xs">Rs. {(price * qty).toFixed(0)}</Text>
+          
+          {/* Remove Button (Only if < 3 mins and order not terminal) */}
+          {(() => {
+            const timeDiff = Date.now() - new Date(order.createdAt).getTime();
+            const isExpired = timeDiff > 3 * 60 * 1000;
+            if (['COMPLETED', 'CANCELLED', 'DELIVERED', 'OUT_FOR_DELIVERY'].includes(order.status)) return null;
+            return (
+              <TouchableOpacity 
+                onPress={() => handleRemoveItem(order.id, orderItem.id, order.createdAt)}
+                className={`p-1.5 rounded-full ml-2 ${isExpired ? 'bg-gray-800' : 'bg-red-500/10'}`}
+                disabled={isExpired}
+              >
+                <Ionicons name="trash-outline" size={12} color={isExpired ? '#555' : '#ef4444'} />
+              </TouchableOpacity>
+            );
+          })()}
+        </View>
+      );
+    });
+  };
+
+  const renderCustomerCard = ({ item: group }) => {
+    const isExpanded = expandedCustomer === group.customerName;
+    const customerInList = customers.some(c => c.name === group.customerName);
+
     return (
-      <View className="bg-dark-200 rounded-xl mb-4 p-4 border border-dark-300">
-        <View className="flex-row justify-between items-center mb-3 border-b border-dark-300 pb-3">
-          <View>
-            <Text className="text-white font-bold text-base">Order #{item.orderNumber || (item.id ? item.id.toString().slice(-6) : '???')}</Text>
-            <Text className="text-gray-400 text-xs">
-              {item.createdAt ? format(new Date(item.createdAt), 'MMM dd, yyyy • hh:mm a') : 'Unknown Date'}
+      <View className="bg-dark-200 rounded-xl mb-4 border border-dark-300 overflow-hidden">
+        {/* Customer Header */}
+        <TouchableOpacity 
+          className="p-4 flex-row justify-between items-center"
+          onPress={() => setExpandedCustomer(isExpanded ? null : group.customerName)}
+          activeOpacity={0.7}
+        >
+          <View className="flex-1">
+            <View className="flex-row items-center mb-1">
+              <Ionicons name="person-circle" size={22} color="#f97316" />
+              <Text className="text-white font-bold text-lg ml-2">{group.customerName}</Text>
+            </View>
+            {group.customerPhone ? (
+              <Text className="text-gray-500 text-xs ml-7">📞 {group.customerPhone}</Text>
+            ) : null}
+            <Text className="text-gray-500 text-xs ml-7 mt-1">
+              {group.orders.length} order{group.orders.length > 1 ? 's' : ''}
             </Text>
           </View>
-          {/* Status Badge */}
-          <View className={`flex-row items-center ${statusConfig.bg} px-3 py-1.5 rounded-full`}>
-            <Ionicons name={statusConfig.icon} size={14} color={statusConfig.color === 'text-green-500' ? '#22c55e' : statusConfig.color === 'text-red-500' ? '#ef4444' : statusConfig.color === 'text-orange-500' ? '#f97316' : statusConfig.color === 'text-blue-500' ? '#3b82f6' : statusConfig.color === 'text-purple-500' ? '#a855f7' : statusConfig.color === 'text-cyan-500' ? '#06b6d4' : '#9ca3af'} />
-            <Text className={`font-bold text-xs ml-1 ${statusConfig.color}`}>{statusConfig.label}</Text>
+
+          <View className="flex-row items-center gap-3">
+            {/* Add Button (Always visible) */}
+            <TouchableOpacity
+              onPress={(e) => {
+                e.stopPropagation();
+                handleAddItems(group.customerName, group.customerPhone);
+              }}
+              className="bg-primary/20 p-2 rounded-full"
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Ionicons name="add" size={20} color="#f97316" />
+            </TouchableOpacity>
+
+            <View className="items-end">
+              <Text className="text-primary font-extrabold text-xl">
+                Rs. {group.grandTotal.toFixed(0)}
+              </Text>
+              <Ionicons 
+                name={isExpanded ? "chevron-up" : "chevron-down"} 
+                size={18} 
+                color="#666" 
+                style={{ alignSelf: 'flex-end', marginTop: 4 }}
+              />
+            </View>
           </View>
-        </View>
+        </TouchableOpacity>
 
-        <View className="mb-3">
-          {(item.items || []).map((orderItem, index) => {
-             const product = orderItem.product || orderItem.deal; 
-             const name = product?.name || "Unknown Item";
-             const qty = orderItem.quantity || 1;
-             const price = orderItem.price || product?.basePrice || product?.dealPrice || 0;
-             
-             return (
-               <View key={index} className="flex-row justify-between mb-1">
-                 <Text className="text-gray-300 text-sm flex-1 mr-2">{qty}x {name}</Text>
-                 <Text className="text-gray-400 text-sm">Rs. {(price * qty).toFixed(2)}</Text>
-               </View>
-             );
-          })}
-        </View>
+        {/* Expanded: Orders List */}
+        {isExpanded && (
+          <View className="border-t border-dark-300">
+            {group.orders.map((order, orderIndex) => {
+              const statusConfig = getStatusConfig(order.status);
+              return (
+                <View key={order.id} className={`p-4 ${orderIndex > 0 ? 'border-t border-dark-400' : ''}`}>
+                  {/* Order Header */}
+                  <View className="flex-row justify-between items-center mb-2">
+                    <View>
+                      <Text className="text-white font-bold text-sm">
+                        Order #{order.orderNumber || (order.id ? order.id.toString().slice(-6) : '???')}
+                      </Text>
+                      <Text className="text-gray-500 text-[10px]">
+                        {order.createdAt ? format(new Date(order.createdAt), 'MMM dd • hh:mm a') : ''}
+                      </Text>
+                    </View>
+                    <View className={`flex-row items-center ${statusConfig.bg} px-2.5 py-1 rounded-full`}>
+                      <Ionicons name={statusConfig.icon} size={12} color={statusConfig.color} />
+                      <Text className={`font-bold text-[10px] ml-1 ${statusConfig.textColor}`}>
+                        {statusConfig.label}
+                      </Text>
+                    </View>
+                  </View>
 
-        <View className="flex-row justify-between pt-2 border-t border-dark-300 items-center">
-          <Text className="text-gray-400 text-sm">Order Total</Text>
-          <Text className="text-primary font-bold text-lg">Rs. {(item.totalAmount || item.total || 0).toFixed(2)}</Text>
-        </View>
+                  {/* Items */}
+                  <View className="mb-2">
+                    {renderOrderItems(order)}
+                  </View>
+
+                  {/* Order Total */}
+                  <View className="flex-row justify-between pt-2 border-t border-dark-400">
+                    <Text className="text-gray-500 text-xs">Order Total</Text>
+                    <Text className="text-primary font-bold text-sm">
+                      Rs. {(order.totalAmount || 0).toFixed(0)}
+                    </Text>
+                  </View>
+                </View>
+              );
+            })}
+
+            {/* Add Items Button */}
+            <TouchableOpacity 
+              className="border-t border-dark-300 p-3 flex-row justify-center items-center bg-primary/5"
+              onPress={() => handleAddItems(group.customerName, group.customerPhone)}
+            >
+              <Ionicons name="add-circle" size={18} color="#f97316" />
+              <Text className="text-primary font-bold text-sm ml-2">Add More Items</Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
     );
   };
@@ -185,46 +319,35 @@ export default function OrdersScreen() {
       <View className="px-4 py-3 bg-dark border-b border-dark-200 mb-2">
         <View className="flex-row justify-between items-center">
           <View>
-            <Text className="text-white text-2xl font-bold">My Orders</Text>
-            {hasActiveSession && (
-              <Text className="text-orange-400 text-xs mt-1">
-                Session: {activeSession.customerName} • {activeSession.customerPhone}
-              </Text>
-            )}
-          </View>
-          {/* Connection indicator */}
-          <View className={`flex-row items-center ${isConnected ? 'bg-green-500/10' : 'bg-red-500/10'} px-2 py-1 rounded-full`}>
-            <View className={`w-2 h-2 rounded-full mr-1 ${isConnected ? 'bg-green-500' : 'bg-red-500'}`} />
-            <Text className={`text-[10px] font-bold ${isConnected ? 'text-green-500' : 'text-red-500'}`}>
-              {isConnected ? 'LIVE' : 'OFFLINE'}
+            <Text className="text-white text-2xl font-bold">Orders</Text>
+            <Text className="text-gray-500 text-xs mt-1">
+              {groupedOrders.length} customer{groupedOrders.length !== 1 ? 's' : ''}
             </Text>
+          </View>
+          <View className="flex-row items-center gap-2">
+             <TouchableOpacity 
+              onPress={() => setShowNewCustomerModal(true)}
+              className="bg-primary px-3 py-1.5 rounded-full flex-row items-center"
+            >
+              <Ionicons name="add" size={18} color="white" />
+              <Text className="text-white text-xs font-bold ml-1">New Customer</Text>
+            </TouchableOpacity>
+            {/* Connection indicator */}
+            <View className={`flex-row items-center ${isConnected ? 'bg-green-500/10' : 'bg-red-500/10'} px-2 py-1 rounded-full`}>
+                <View className={`w-2 h-2 rounded-full mr-1 ${isConnected ? 'bg-green-500' : 'bg-red-500'}`} />
+                <Text className={`text-[10px] font-bold ${isConnected ? 'text-green-500' : 'text-red-500'}`}>
+                {isConnected ? 'LIVE' : 'OFFLINE'}
+                </Text>
+            </View>
           </View>
         </View>
       </View>
-
-      {/* Grand Total Banner */}
-      {hasActiveSession && orders.length > 0 && (
-        <View className="mx-4 mb-3 bg-orange-500/10 rounded-xl px-4 py-3 border border-orange-500/20">
-          <View className="flex-row justify-between items-center">
-            <View className="flex-row items-center">
-              <Ionicons name="receipt" size={18} color="#f97316" />
-              <Text className="text-orange-400 font-bold text-sm ml-2">
-                Total Bill ({orders.length} order{orders.length > 1 ? 's' : ''})
-              </Text>
-            </View>
-            <Text className="text-orange-400 font-extrabold text-xl">
-              Rs. {grandTotal.toFixed(0)}
-            </Text>
-          </View>
-        </View>
-      )}
       
       <View className="px-4 flex-1"> 
         {error ? (
           <View className="flex-1 justify-center items-center">
             <Ionicons name="alert-circle-outline" size={50} color="#ef4444" />
             <Text className="text-red-500 mt-4 text-center">{error}</Text>
-            <Text className="text-gray-500 mt-2 text-xs text-center">Check your connection or try again later</Text>
           </View>
         ) : loading && !refreshing ? (
           <View className="flex-1 justify-center items-center">
@@ -232,9 +355,9 @@ export default function OrdersScreen() {
           </View>
         ) : (
           <FlatList
-            data={orders}
-            renderItem={renderItem}
-            keyExtractor={(item) => (item._id || item.id).toString()}
+            data={groupedOrders}
+            renderItem={renderCustomerCard}
+            keyExtractor={(item) => item.customerName}
             refreshControl={
                <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#f97316" />
             }
@@ -242,14 +365,17 @@ export default function OrdersScreen() {
               <View className="flex-1 items-center justify-center mt-12">
                 <Ionicons name="receipt-outline" size={50} color="#333" />
                 <Text className="text-gray-500 mt-4">No orders yet</Text>
-                {hasActiveSession && (
-                  <Text className="text-gray-600 text-xs mt-1">Place your first order from the menu!</Text>
-                )}
+                <Text className="text-gray-600 text-xs mt-1">Place your first order from the menu!</Text>
               </View>
             }
           />
         )}
       </View>
+
+      <NewCustomerModal 
+        visible={showNewCustomerModal}
+        onClose={() => setShowNewCustomerModal(false)}
+      />
     </SafeAreaView>
   );
 }

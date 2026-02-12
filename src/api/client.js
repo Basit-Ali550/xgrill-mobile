@@ -50,6 +50,7 @@ export const ordersAPI = {
   placeOrder: (payload) => api.post('/orders', payload),
   cancelOrder: (id) => api.patch(`/orders/${id}/cancel`),
   getById: (id) => api.get(`/orders/${id}`),
+  deleteItem: (orderId, itemId) => api.delete(`/orders/${orderId}/items/${itemId}`),
 };
 export const dealsAPI = {
   getAll: (params) => api.get('/deals', { params }),
@@ -65,10 +66,4 @@ export const inventoryAPI = {
 export const categoriesAPI = {
     getAll: () => api.get('/products/categories'),
 }
-export const sessionsAPI = {
-  start: (data) => api.post('/sessions/start', data),
-  end: (id) => api.post(`/sessions/${id}/end`),
-  get: (id) => api.get(`/sessions/${id}`),
-};
-
 export default api;

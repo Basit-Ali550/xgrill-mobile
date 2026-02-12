@@ -121,15 +121,11 @@ export default function LandingScreen() {
   }, []);
 
   const handleExploreMenu = () => {
-    navigation.navigate('Main');
+    navigation.navigate('Menu');
   };
 
   const handleViewDeals = () => {
-    navigation.navigate('Main', { initialTab: 'Deals' });
-  };
-
-  const goToLanding = () => {
-    navigation.navigate('Landing');
+    navigation.navigate('Menu', { initialTab: 'Deals' });
   };
 
   // Colorful product card (like reference image)
@@ -208,9 +204,21 @@ export default function LandingScreen() {
             locations={[0, 0.5, 1]}
             className="absolute inset-0"
           />
+
+          {/* Top Profile Icon */}
+          <SafeAreaView className="absolute top-0 left-0 right-0 p-4">
+             <View className="flex-row justify-end">
+                <TouchableOpacity 
+                  className="bg-black/30 p-2.5 rounded-full backdrop-blur-md border border-white/10"
+                  onPress={() => navigation.navigate('Profile')}
+                >
+                  <Ionicons name="person" size={20} color="white" />
+                </TouchableOpacity>
+             </View>
+          </SafeAreaView>
           
           {/* Hero Content */}
-          <SafeAreaView className="absolute inset-0 justify-end pb-4 px-5">
+          <SafeAreaView className="absolute inset-0 justify-end pb-4 px-5" pointerEvents="box-none">
             <Animated.View 
               style={{ 
                 opacity: fadeAnim,
@@ -276,7 +284,7 @@ export default function LandingScreen() {
                 contentContainerStyle={{ paddingRight: 16 }}
               />
             ) : (
-              <View className="h-44 bg-dark-200 rounded-2xl items-center justify-center">
+              <View className="h-44 bg-dark-200 rounded-2xl items-center justify-center border border-dark-300">
                 <Ionicons name="fast-food-outline" size={32} color="#666" />
                 <Text className="text-gray-500 mt-2">No products available</Text>
               </View>

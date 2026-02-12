@@ -7,7 +7,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { productsAPI, dealsAPI, inventoryAPI } from '../api/client';
 import { APP_NAME } from '../utils/config';
-import { useCart } from '../context/CartContext';
+import { useCustomer } from '../context/CustomerContext';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -18,7 +18,13 @@ const getUniqueValues = (items, key) => {
   return ['All', ...new Set(values)];
 };
 
-export default function HomeScreen() {
+// Generate simulated rating
+const getSimulatedRating = (id) => {
+  const hash = (id || 'default').split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
+  return (4.0 + (hash % 10) / 10).toFixed(1);
+};
+
+export default function MenuScreen() {
   const [activeTab, setActiveTab] = useState('Menu');
   const [items, setItems] = useState([]); // Raw items from API
   const [filteredItems, setFilteredItems] = useState([]); // Display items
@@ -33,7 +39,7 @@ export default function HomeScreen() {
   const [activeSize, setActiveSize] = useState('All');
 
   const [likedItems, setLikedItems] = useState({});
-  const { addToCart } = useCart();
+  const { addToCart, goBackToDashboard, activeCustomer } = useCustomer();
   const navigation = useNavigation();
   
   const fetchingRef = useRef(false);
@@ -447,13 +453,21 @@ export default function HomeScreen() {
       <View className="px-4 py-3 bg-dark flex-row justify-between items-center">
         <View>
           <Text className="text-white text-2xl font-bold">{APP_NAME}</Text>
-          <Text className="text-primary text-xs font-medium">Delicious Food & More</Text>
+          {activeCustomer ? (
+            <Text className="text-primary text-xs font-medium">Serving: {activeCustomer.name}</Text>
+          ) : (
+            <Text className="text-primary text-xs font-medium">Delicious Food & More</Text>
+          )}
         </View>
         <TouchableOpacity 
-          onPress={() => navigation.navigate('Landing')}
-          className="w-10 h-10 bg-dark-200 rounded-full items-center justify-center border border-dark-300"
+          onPress={() => {
+            goBackToDashboard();
+            navigation.navigate('Orders');
+          }}
+          className="bg-dark-200 px-3 py-2 rounded-lg border border-dark-300 flex-row items-center"
         >
-          <Ionicons name="home" size={20} color="#f97316" />
+           <Ionicons name="apps-outline" size={18} color="#f97316" />
+           <Text className="text-white ml-2 text-xs font-bold">Customers</Text>
         </TouchableOpacity>
       </View>
 

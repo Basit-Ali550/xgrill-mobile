@@ -4,8 +4,7 @@ import { StatusBar, LogBox } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NavigationContainer } from '@react-navigation/native';
 import { AuthProvider } from './src/context/AuthContext';
-import { CartProvider } from './src/context/CartContext';
-import { SessionProvider } from './src/context/SessionContext';
+import { CustomerProvider } from './src/context/CustomerContext';
 import { SocketProvider } from './src/context/SocketContext';
 import AppNavigator from './src/navigation/AppNavigator';
 
@@ -20,12 +19,10 @@ export default function App() {
       <NavigationContainer>
         <AuthProvider>
           <SocketProvider>
-            <CartProvider>
-              <SessionProvider>
-                <StatusBar barStyle="light-content" backgroundColor="#0f0f0f" />
-                <AppNavigator />
-              </SessionProvider>
-            </CartProvider>
+            <CustomerProvider>
+              <StatusBar barStyle="light-content" backgroundColor="#0f0f0f" />
+              <AppNavigator />
+            </CustomerProvider>
           </SocketProvider>
         </AuthProvider>
       </NavigationContainer>

@@ -1,41 +1,28 @@
 
-import React, { useState } from 'react';
+import React from 'react';
 import { View, Text, TouchableOpacity, ScrollView, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
-import { useSession } from '../context/SessionContext';
+import { useCustomer } from '../context/CustomerContext';
 import { Ionicons } from '@expo/vector-icons';
+import { useNavigation } from '@react-navigation/native';
 
 export default function ProfileScreen() {
   const { logout, user } = useAuth();
-  const { activeSession, hasActiveSession, endSession } = useSession();
-  const [endingSession, setEndingSession] = useState(false);
+  const { activeCustomer, hasActiveCustomer, goBackToDashboard } = useCustomer();
+  const navigation = useNavigation();
 
-  const handleEndSession = () => {
+  const handleSwitchCustomer = () => {
     Alert.alert(
-      "End Session",
-      `End session for ${activeSession?.customerName}?\n\nThis will clear the cart and start fresh for the next customer.`,
+      "Switch Customer",
+      "Go back to customer dashboard?",
       [
         { text: "Cancel", style: "cancel" },
         { 
-          text: "End Session", 
-          style: "destructive",
-          onPress: async () => {
-            setEndingSession(true);
-            try {
-              const result = await endSession();
-              if (result) {
-                Alert.alert(
-                  "Session Ended ✅",
-                  `${result.customerName}'s bill: Rs. ${result.grandTotal?.toFixed(0) || 0}\n${result.orderCount || 0} order(s) total`,
-                  [{ text: "OK" }]
-                );
-              }
-            } catch (error) {
-              Alert.alert("Session Cleared", "Session has been ended locally.");
-            } finally {
-              setEndingSession(false);
-            }
+          text: "Yes, Switch", 
+          onPress: () => {
+            goBackToDashboard();
+            navigation.navigate('Landing');
           }
         }
       ]
@@ -66,30 +53,31 @@ export default function ProfileScreen() {
           <Text className="text-gray-400 text-sm mt-1">{user?.email || "user@example.com"}</Text>
         </View>
 
-        {/* Active Session Card */}
-        {hasActiveSession && (
+        {/* Active Customer Card */}
+        {hasActiveCustomer && activeCustomer && (
           <View className="mx-6 mb-4 bg-orange-500/10 rounded-2xl p-4 border border-orange-500/20">
             <View className="flex-row items-center mb-3">
               <View className="w-10 h-10 bg-orange-500/20 rounded-full items-center justify-center">
                 <Ionicons name="person-circle" size={24} color="#f97316" />
               </View>
               <View className="ml-3 flex-1">
-                <Text className="text-white font-bold text-base">{activeSession.customerName}</Text>
-                <Text className="text-gray-400 text-xs">{activeSession.customerPhone}</Text>
+                <Text className="text-white font-bold text-base">{activeCustomer.name}</Text>
+                {activeCustomer.phone ? (
+                  <Text className="text-gray-400 text-xs">{activeCustomer.phone}</Text>
+                ) : null}
               </View>
               <View className="bg-green-500/20 px-2 py-1 rounded-full">
-                <Text className="text-green-400 text-[10px] font-bold">ACTIVE SESSION</Text>
+                <Text className="text-green-400 text-[10px] font-bold">ACTIVE</Text>
               </View>
             </View>
             
             <TouchableOpacity 
-              className="bg-red-500/10 rounded-xl py-3 flex-row items-center justify-center border border-red-500/20"
-              onPress={handleEndSession}
-              disabled={endingSession}
+              className="bg-dark-300 rounded-xl py-3 flex-row items-center justify-center border border-dark-400"
+              onPress={handleSwitchCustomer}
             >
-              <Ionicons name="swap-horizontal" size={20} color="#ef4444" />
-              <Text className="text-red-400 font-bold ml-2">
-                {endingSession ? 'Ending...' : 'New Customer / End Session'}
+              <Ionicons name="swap-horizontal" size={20} color="#fff" />
+              <Text className="text-white font-bold ml-2">
+                Switch Customer
               </Text>
             </TouchableOpacity>
           </View>

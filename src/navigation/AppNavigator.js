@@ -4,13 +4,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useAuth } from '../context/AuthContext';
-import { useCart } from '../context/CartContext';
-import { SessionProvider } from '../context/SessionContext';
+import { useCustomer } from '../context/CustomerContext';
 
 // Screens
 import LoginScreen from '../screens/LoginScreen';
 import RegisterScreen from '../screens/RegisterScreen';
-import HomeScreen from '../screens/HomeScreen';
+import MenuScreen from '../screens/MenuScreen'; // Was HomeScreen
 import CartScreen from '../screens/CartScreen';
 import OrdersScreen from '../screens/OrdersScreen';
 import ProfileScreen from '../screens/ProfileScreen';
@@ -51,7 +50,7 @@ function TabIcon({ name, label, focused }) {
 
 // Main Tab Navigator
 function MainTabs() {
-  const { itemCount } = useCart();
+  const { itemCount } = useCustomer();
 
   return (
     <Tab.Navigator
@@ -71,7 +70,16 @@ function MainTabs() {
     >
       <Tab.Screen
         name="Home"
-        component={HomeScreen}
+        component={LandingScreen}
+        options={{
+          tabBarIcon: ({ focused }) => (
+            <TabIcon name={focused ? "home" : "home-outline"} label="Home" focused={focused} />
+          ),
+        }}
+      />
+      <Tab.Screen
+        name="Menu"
+        component={MenuScreen}
         options={{
           tabBarIcon: ({ focused }) => (
             <TabIcon name={focused ? "restaurant" : "restaurant-outline"} label="Menu" focused={focused} />
