@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { 
   View, Text, FlatList, TouchableOpacity, Image, 
-  ActivityIndicator, RefreshControl, TextInput, ScrollView 
+  ActivityIndicator, RefreshControl, TextInput, ScrollView, Alert
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { productsAPI, dealsAPI, inventoryAPI } from '../api/client';
@@ -24,7 +24,7 @@ const getSimulatedRating = (id) => {
   return (4.0 + (hash % 10) / 10).toFixed(1);
 };
 
-export default function MenuScreen() {
+export default function MenuScreen({ route }) {
   const [activeTab, setActiveTab] = useState('Menu');
   const [items, setItems] = useState([]); // Raw items from API
   const [filteredItems, setFilteredItems] = useState([]); // Display items
@@ -39,10 +39,23 @@ export default function MenuScreen() {
   const [activeSize, setActiveSize] = useState('All');
 
   const [likedItems, setLikedItems] = useState({});
-  const { addToCart, goBackToDashboard, activeCustomer } = useCustomer();
+  const { addToCart, goBackToDashboard, activeCustomer, switchCustomer } = useCustomer();
   const navigation = useNavigation();
   
   const fetchingRef = useRef(false);
+
+  // ─── Handle Route Params (Active Customer Force Switch) ───
+  // ─── Handle Route Params (Active Customer Force Switch) ───
+  useEffect(() => {
+    if (route.params?.customerId) {
+      if (activeCustomer?.id !== route.params.customerId) {
+        switchCustomer(route.params.customerId);
+      } else {
+        // Only clear params once the switch is successful/confirmed
+        navigation.setParams({ customerId: undefined });
+      }
+    }
+  }, [route.params?.customerId, activeCustomer, switchCustomer, navigation]);
 
   // Derived Filter Options
   const categories = React.useMemo(() => {
@@ -112,7 +125,7 @@ export default function MenuScreen() {
         res = await inventoryAPI.getAll();
         const inventoryItems = res.data?.data || [];
         
-        // Filter valid sale items
+        // ─── Filter Logic ───sale items
         const saleItems = inventoryItems.filter(item => 
           item.product && 
           item.product.isServiceSupply !== true && 
@@ -203,12 +216,24 @@ export default function MenuScreen() {
   }, [activeTab, fetchItems]);
 
   const handleAddToCart = useCallback((item) => {
+    if (!activeCustomer) {
+      Alert.alert(
+        "No Customer Selected",
+        "Please select a customer from the Orders dashboard first to start an order.",
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Go to Dashboard", onPress: () => navigation.navigate('Orders') }
+        ]
+      );
+      return;
+    }
+
     addToCart({
       ...item,
       isDeal: item.dealPrice !== undefined,
       price: item.dealPrice || item.basePrice || item.price || 0,
     });
-  }, [addToCart]);
+  }, [addToCart, activeCustomer, navigation]);
 
   // Render Deal Card
   const renderDealCard = ({ item }) => {

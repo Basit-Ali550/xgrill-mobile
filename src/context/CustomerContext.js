@@ -33,7 +33,9 @@ export function CustomerProvider({ children }) {
   }, []);
 
   const goBackToDashboard = useCallback(() => {
-    setActiveCustomerId(null);
+    // We do NOT clear active customer here anymore.
+    // This allows the waiter to go to Dashboard > Cart and still see the last active customer's cart.
+    // setActiveCustomerId(null); 
   }, []);
 
   // ─── Active Customer ──────────────────────────────────────

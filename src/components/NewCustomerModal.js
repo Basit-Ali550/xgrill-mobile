@@ -26,7 +26,8 @@ export default function NewCustomerModal({ visible, onClose }) {
     // If we are already in Main, navigate('Home') switches tab.
     // If we are in Landing, navigate('Main') pushes Main.
     // Safest is navigate('Main', { screen: 'Home' })
-    navigation.navigate('Main', { screen: 'Home' });
+    // Navigate to Menu (Product list) to start ordering
+    navigation.navigate('Main', { screen: 'Menu', params: { customerId: newCustomer.id } });
   };
 
   return (

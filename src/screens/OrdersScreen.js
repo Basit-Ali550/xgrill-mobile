@@ -18,7 +18,7 @@ export default function OrdersScreen() {
   const [error, setError] = useState(null);
   const [expandedCustomer, setExpandedCustomer] = useState(null);
   const [showNewCustomerModal, setShowNewCustomerModal] = useState(false);
-  const { customers, switchCustomer, hasActiveCustomer } = useCustomer();
+  const { customers, switchCustomer, hasActiveCustomer, addCustomer } = useCustomer();
   const { socket, isConnected } = useSocket();
   const navigation = useNavigation();
 
@@ -116,15 +116,17 @@ export default function OrdersScreen() {
   const handleAddItems = (customerName, customerPhone) => {
     // Find local customer by name and switch to them
     const localCustomer = customers.find(c => c.name === customerName);
+    let targetCustomerId;
     
     if (localCustomer) {
       switchCustomer(localCustomer.id);
+      targetCustomerId = localCustomer.id;
     } else {
       // If customer not in local list (e.g. app restart), add them back/revive session
-      // addCustomer sets active ID automatically
-      addCustomer(customerName, customerPhone || '');
+      const newCustomer = addCustomer(customerName, customerPhone || '');
+      targetCustomerId = newCustomer.id;
     }
-    navigation.navigate('Menu');
+    navigation.navigate('Menu', { customerId: targetCustomerId });
   };
 
   const getStatusConfig = (status) => {
@@ -148,9 +150,11 @@ export default function OrdersScreen() {
     }
   };
 
-  // ─── Group orders by customerName ─────────────────────────
+  // ─── Group orders by customerName AND merge active local customers ───
   const groupedOrders = useMemo(() => {
     const groups = {};
+
+    // 1. Process API orders
     orders.forEach(order => {
       const key = order.customerName || 'Unknown Customer';
       if (!groups[key]) {
@@ -159,19 +163,55 @@ export default function OrdersScreen() {
           customerPhone: order.customerPhone || order.phone || '',
           orders: [],
           grandTotal: 0,
+          isLocal: false,
+          cartTotal: 0,
+          cartItemCount: 0,
+          lastActivity: new Date(order.createdAt).getTime(),
         };
       }
       groups[key].orders.push(order);
       groups[key].grandTotal += order.totalAmount || 0;
+      
+      const orderTime = new Date(order.createdAt).getTime();
+      if (orderTime > groups[key].lastActivity) {
+        groups[key].lastActivity = orderTime;
+      }
     });
 
-    // Sort groups: most recent order first
-    return Object.values(groups).sort((a, b) => {
-      const aLatest = Math.max(...a.orders.map(o => new Date(o.createdAt).getTime()));
-      const bLatest = Math.max(...b.orders.map(o => new Date(o.createdAt).getTime()));
-      return bLatest - aLatest;
+    // 2. Merge local active customers
+    customers.forEach(localC => {
+      const key = localC.name;
+      if (!groups[key]) {
+        groups[key] = {
+          customerName: key,
+          customerPhone: localC.phone,
+          orders: [],
+          grandTotal: 0,
+          isLocal: true,
+          cartTotal: 0,
+          cartItemCount: 0,
+          lastActivity: new Date(localC.createdAt).getTime(),
+        };
+      } else {
+        groups[key].isLocal = true;
+      }
+      
+      // Calculate active cart info
+      const currentCartTotal = localC.cart.reduce((sum, item) => sum + ((item.price || 0) * (item.quantity || 1)), 0);
+      const currentItemCount = localC.cart.reduce((sum, item) => sum + (item.quantity || 1), 0);
+      groups[key].cartTotal = currentCartTotal;
+      groups[key].cartItemCount = currentItemCount;
+      
+      // Update activity if cart is newer? (Approximation)
+      // We don't track cart update time, but if they have items, bump priority?
+      if (currentItemCount > 0) {
+        groups[key].lastActivity = Date.now(); // Active cart bumps to top
+      }
     });
-  }, [orders]);
+
+    // Sort groups: most recent activity first
+    return Object.values(groups).sort((a, b) => b.lastActivity - a.lastActivity);
+  }, [orders, customers]);
 
   const renderOrderItems = (order) => {
     return (order.items || []).map((orderItem, index) => {
@@ -209,7 +249,8 @@ export default function OrdersScreen() {
 
   const renderCustomerCard = ({ item: group }) => {
     const isExpanded = expandedCustomer === group.customerName;
-    const customerInList = customers.some(c => c.name === group.customerName);
+    const hasOrders = group.orders.length > 0;
+    const hasCart = group.cartItemCount > 0;
 
     return (
       <View className="bg-dark-200 rounded-xl mb-4 border border-dark-300 overflow-hidden">
@@ -221,15 +262,28 @@ export default function OrdersScreen() {
         >
           <View className="flex-1">
             <View className="flex-row items-center mb-1">
-              <Ionicons name="person-circle" size={22} color="#f97316" />
+              <Ionicons name="person-circle" size={22} color={group.isLocal ? "#22c55e" : "#f97316"} />
               <Text className="text-white font-bold text-lg ml-2">{group.customerName}</Text>
+              {group.isLocal && (
+                <View className="bg-green-500/20 px-2 py-0.5 rounded ml-2">
+                  <Text className="text-green-500 text-[10px] font-bold">ACTIVE</Text>
+                </View>
+              )}
             </View>
             {group.customerPhone ? (
               <Text className="text-gray-500 text-xs ml-7">📞 {group.customerPhone}</Text>
             ) : null}
-            <Text className="text-gray-500 text-xs ml-7 mt-1">
-              {group.orders.length} order{group.orders.length > 1 ? 's' : ''}
-            </Text>
+            
+            <View className="ml-7 mt-1 flex-row flex-wrap gap-2">
+                <Text className="text-gray-500 text-xs">
+                {group.orders.length} order{group.orders.length !== 1 ? 's' : ''}
+                </Text>
+                {hasCart && (
+                    <Text className="text-primary text-xs font-bold">
+                    • Cart: {group.cartItemCount} items (Rs. {group.cartTotal})
+                    </Text>
+                )}
+            </View>
           </View>
 
           <View className="flex-row items-center gap-3">
@@ -246,8 +300,8 @@ export default function OrdersScreen() {
             </TouchableOpacity>
 
             <View className="items-end">
-              <Text className="text-primary font-extrabold text-xl">
-                Rs. {group.grandTotal.toFixed(0)}
+              <Text className="text-white font-extrabold text-lg">
+                Rs. {(group.grandTotal + group.cartTotal).toFixed(0)}
               </Text>
               <Ionicons 
                 name={isExpanded ? "chevron-up" : "chevron-down"} 
@@ -262,6 +316,35 @@ export default function OrdersScreen() {
         {/* Expanded: Orders List */}
         {isExpanded && (
           <View className="border-t border-dark-300">
+            {/* Active Cart Banner */}
+            {hasCart && (
+                <TouchableOpacity
+                    onPress={() => handleAddItems(group.customerName, group.customerPhone)}
+                    className="bg-primary/10 p-3 flex-row justify-between items-center border-b border-dark-400"
+                >
+                    <View className="flex-row items-center">
+                        <Ionicons name="cart" size={16} color="#f97316" />
+                        <Text className="text-primary font-bold text-sm ml-2">Items in Cart</Text>
+                    </View>
+                    <View className="flex-row items-center">
+                        <Text className="text-white text-xs mr-2">{group.cartItemCount} items</Text>
+                        <Ionicons name="arrow-forward" size={14} color="#f97316" />
+                    </View>
+                </TouchableOpacity>
+            )}
+
+            {group.orders.length === 0 && !hasCart && (
+                <View className="p-4 items-center">
+                    <Text className="text-gray-500 text-sm">No orders placed yet.</Text>
+                    <TouchableOpacity 
+                        className="mt-2 bg-primary px-4 py-2 rounded-lg"
+                        onPress={() => handleAddItems(group.customerName, group.customerPhone)}
+                    >
+                        <Text className="text-white font-bold text-sm">Start Ordering</Text>
+                    </TouchableOpacity>
+                </View>
+            )}
+
             {group.orders.map((order, orderIndex) => {
               const statusConfig = getStatusConfig(order.status);
               return (
@@ -319,9 +402,9 @@ export default function OrdersScreen() {
       <View className="px-4 py-3 bg-dark border-b border-dark-200 mb-2">
         <View className="flex-row justify-between items-center">
           <View>
-            <Text className="text-white text-2xl font-bold">Orders</Text>
+            <Text className="text-white text-2xl font-bold">Dashboard</Text>
             <Text className="text-gray-500 text-xs mt-1">
-              {groupedOrders.length} customer{groupedOrders.length !== 1 ? 's' : ''}
+              {groupedOrders.length} active customer{groupedOrders.length !== 1 ? 's' : ''}
             </Text>
           </View>
           <View className="flex-row items-center gap-2">

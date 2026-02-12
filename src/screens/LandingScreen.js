@@ -121,11 +121,11 @@ export default function LandingScreen() {
   }, []);
 
   const handleExploreMenu = () => {
-    navigation.navigate('Menu');
+    navigation.navigate('Main', { screen: 'Menu' });
   };
 
   const handleViewDeals = () => {
-    navigation.navigate('Menu', { initialTab: 'Deals' });
+    navigation.navigate('Main', { screen: 'Menu', params: { initialTab: 'Deals' } });
   };
 
   // Colorful product card (like reference image)
@@ -210,7 +210,7 @@ export default function LandingScreen() {
              <View className="flex-row justify-end">
                 <TouchableOpacity 
                   className="bg-black/30 p-2.5 rounded-full backdrop-blur-md border border-white/10"
-                  onPress={() => navigation.navigate('Profile')}
+                  onPress={() => navigation.navigate('Main', { screen: 'Profile' })}
                 >
                   <Ionicons name="person" size={20} color="white" />
                 </TouchableOpacity>
