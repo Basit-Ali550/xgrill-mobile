@@ -119,9 +119,9 @@ export function CustomerProvider({ children }) {
     return customers.find(c => c.id === activeCustomerId) || null;
   }, [customers, activeCustomerId]);
 
-  const addToCart = useCallback((product) => {
+  const addToCart = useCallback((product, quantity = 1) => {
     const currentId = activeCustomerIdRef.current;
-    console.log(`📦 addToCart called. activeCustomerId=${currentId}, product.id=${product.id}, product.name=${product.name}`);
+    console.log(`📦 addToCart called. activeCustomerId=${currentId}, product.id=${product.id}, qty=${quantity}`);
     if (!currentId) {
       console.warn('⚠️ addToCart: No activeCustomerId, returning early');
       return;
@@ -132,7 +132,6 @@ export function CustomerProvider({ children }) {
         console.warn(`⚠️ addToCart: Customer ${currentId} not found in customers array`);
         return prev;
       }
-      console.log(`✅ addToCart: Found customer ${customer.name}, current cart size: ${customer.cart.length}`);
       return prev.map(c => {
         if (c.id !== currentId) return c;
         const existingItem = c.cart.find(item => item.id === product.id);
@@ -141,12 +140,12 @@ export function CustomerProvider({ children }) {
             ...c,
             cart: c.cart.map(item =>
               item.id === product.id
-                ? { ...item, quantity: item.quantity + 1 }
+                ? { ...item, quantity: item.quantity + quantity }
                 : item
             ),
           };
         }
-        return { ...c, cart: [...c.cart, { ...product, quantity: 1 }] };
+        return { ...c, cart: [...c.cart, { ...product, quantity }] };
       });
     });
   }, []); // No dependencies needed — uses ref for latest activeCustomerId

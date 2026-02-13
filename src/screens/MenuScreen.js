@@ -39,6 +39,14 @@ export default function MenuScreen({ route }) {
   const [activeSize, setActiveSize] = useState('All');
   const [showFilterModal, setShowFilterModal] = useState(false);
 
+
+
+  // Quantity Modal State
+  const [quantityModalVisible, setQuantityModalVisible] = useState(false);
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  const [quantity, setQuantity] = useState(1);
+  const [selectedVariant, setSelectedVariant] = useState(null);
+
   const [likedItems, setLikedItems] = useState({});
   const { addToCart, goBackToDashboard, activeCustomer, switchCustomer, customers } = useCustomer();
   const navigation = useNavigation();
@@ -258,34 +266,49 @@ export default function MenuScreen({ route }) {
       return;
     }
 
+    // Prepare for Modal
+    setSelectedProduct(item);
+    setQuantity(1);
+    
+    // Default variant logic
+    if (item.variants && item.variants.length > 0) {
+       setSelectedVariant(item.variants[0]);
+    } else {
+       setSelectedVariant(null);
+    }
+    
+    setQuantityModalVisible(true);
+  }, [addToCart, activeCustomer, navigation, route.params?.customerId, customers, switchCustomer]);
+
+  const confirmAddToCart = () => {
+    if (!selectedProduct) return;
+    
     let itemToAdd = {
-      ...item,
-      id: item.id || item._id, // Ensure ID exists
-      isDeal: item.dealPrice !== undefined,
-      price: item.dealPrice || item.basePrice || item.price || 0,
+      ...selectedProduct,
+      id: selectedProduct.id || selectedProduct._id,
+      isDeal: selectedProduct.dealPrice !== undefined,
+      price: selectedProduct.dealPrice || selectedProduct.basePrice || selectedProduct.price || 0,
     };
 
-    // If item has variants (sizes) and price is 0 (or we want to default), pick first variant
-    if (item.variants && item.variants.length > 0 && (!itemToAdd.price || itemToAdd.price === 0)) {
-        const defaultVariant = item.variants[0];
-        console.log("ℹ️ Defaulting to first variant:", defaultVariant.size);
-        itemToAdd = {
-            ...itemToAdd,
-            id: `${itemToAdd.id}-${defaultVariant.size}`, // Unique ID for this size
-            price: defaultVariant.price,
-            name: `${item.name} (${defaultVariant.size})`,
-            selectedVariant: defaultVariant
-        };
+    if (selectedVariant) {
+       itemToAdd = {
+          ...itemToAdd,
+          id: `${itemToAdd.id}-${selectedVariant.size}`,
+          price: selectedVariant.price,
+          name: `${selectedProduct.name} (${selectedVariant.size})`,
+          selectedVariant: selectedVariant
+       };
     }
-
+    
     if (!itemToAdd.id) {
         Alert.alert("Error", "Item has no valid ID and cannot be added.");
         return;
     }
 
-    console.log(`🛒 Adding to cart for ${currentCustomer.name}:`, itemToAdd.name, itemToAdd.price);
-    addToCart(itemToAdd);
-  }, [addToCart, activeCustomer, navigation, route.params?.customerId, customers, switchCustomer]);
+    console.log(`🛒 Adding to cart: ${itemToAdd.name} x${quantity}`);
+    addToCart(itemToAdd, quantity);
+    setQuantityModalVisible(false);
+  };
 
   // Render Deal Card
   const renderDealCard = ({ item }) => {
@@ -785,7 +808,7 @@ export default function MenuScreen({ route }) {
                   </View>
                 )}
 
-                {/* Sizes */}
+                 {/* Sizes */}
                 {sizes.length > 1 && (
                   <View className="mb-6">
                      <Text className="text-gray-400 text-sm font-bold mb-3 uppercase tracking-wider">Size</Text>
@@ -818,6 +841,96 @@ export default function MenuScreen({ route }) {
              >
                 <Text className="text-white font-bold text-lg">Apply Filters</Text>
              </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Quantity & Variant Selection Modal */}
+      <Modal
+        visible={quantityModalVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setQuantityModalVisible(false)}
+      >
+        <View className="flex-1 bg-black/80 justify-center items-center px-4">
+          <View className="bg-dark-200 w-full max-w-sm rounded-3xl p-6 border border-dark-300 shadow-2xl">
+             {selectedProduct && (
+               <>
+                 <View className="flex-row justify-between items-start mb-4">
+                    <View className="flex-1 mr-4">
+                      <Text className="text-2xl font-bold text-white mb-1">{selectedProduct.name}</Text>
+                      {selectedProduct.category && <Text className="text-primary font-medium">{selectedProduct.category}</Text>}
+                    </View>
+                    <Image 
+                      source={{ uri: selectedProduct.image || 'https://via.placeholder.com/100' }} 
+                      className="w-16 h-16 rounded-xl bg-dark-300" 
+                    />
+                 </View>
+
+                 {/* Variant Selector */}
+                 {selectedProduct.variants && selectedProduct.variants.length > 0 && (
+                   <View className="mb-6">
+                     <Text className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-3">Select Size</Text>
+                     <View className="flex-row flex-wrap gap-2">
+                       {selectedProduct.variants.map((variant, idx) => (
+                         <TouchableOpacity
+                           key={idx}
+                           onPress={() => setSelectedVariant(variant)}
+                           className={`px-4 py-2 rounded-xl border ${
+                             selectedVariant?.size === variant.size 
+                               ? 'bg-primary border-primary' 
+                               : 'bg-dark-300 border-dark-400'
+                           }`}
+                         >
+                           <Text className={`font-bold ${selectedVariant?.size === variant.size ? 'text-white' : 'text-gray-400'}`}>
+                             {variant.size} - Rs. {variant.price}
+                           </Text>
+                         </TouchableOpacity>
+                       ))}
+                     </View>
+                   </View>
+                 )}
+
+                 {/* Quantity Selector */}
+                 <View className="mb-8">
+                    <Text className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-3">Quantity</Text>
+                    <View className="flex-row items-center justify-between bg-dark-300 rounded-xl p-2 border border-dark-400">
+                        <TouchableOpacity 
+                          onPress={() => setQuantity(Math.max(1, quantity - 1))}
+                          className="w-12 h-12 bg-dark-400 rounded-lg items-center justify-center"
+                        >
+                          <Ionicons name="remove" size={24} color="white" />
+                        </TouchableOpacity>
+                        <Text className="text-3xl font-bold text-white">{quantity}</Text>
+                        <TouchableOpacity 
+                          onPress={() => setQuantity(quantity + 1)}
+                          className="w-12 h-12 bg-primary rounded-lg items-center justify-center"
+                        >
+                          <Ionicons name="add" size={24} color="white" />
+                        </TouchableOpacity>
+                    </View>
+                 </View>
+                  
+                 {/* Footer Actions */}
+                 <View className="flex-row gap-3">
+                   <TouchableOpacity 
+                     className="flex-1 bg-dark-300 py-4 rounded-xl items-center border border-dark-400"
+                     onPress={() => setQuantityModalVisible(false)}
+                   >
+                     <Text className="text-gray-400 font-bold">Cancel</Text>
+                   </TouchableOpacity>
+                   <TouchableOpacity 
+                     className="flex-[2] bg-primary py-4 rounded-xl items-center flex-row justify-center"
+                     onPress={confirmAddToCart}
+                   >
+                     <Ionicons name="cart" size={20} color="white" style={{ marginRight: 8 }} />
+                     <Text className="text-white font-bold text-lg">
+                       Add - Rs. {((selectedVariant?.price || selectedProduct.dealPrice || selectedProduct.basePrice || 0) * quantity).toFixed(0)}
+                     </Text>
+                   </TouchableOpacity>
+                 </View>
+               </>
+             )}
           </View>
         </View>
       </Modal>
