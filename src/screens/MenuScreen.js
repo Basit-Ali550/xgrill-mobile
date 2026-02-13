@@ -11,14 +11,10 @@ import { useCustomer } from '../context/CustomerContext';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-
-// Derived filter lists
 const getUniqueValues = (items, key) => {
   const values = items.map(item => item[key]).filter(Boolean);
   return ['All', ...new Set(values)];
 };
-
-// Generate simulated rating
 const getSimulatedRating = (id) => {
   const hash = (id || 'default').split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
   return (4.0 + (hash % 10) / 10).toFixed(1);
@@ -26,34 +22,25 @@ const getSimulatedRating = (id) => {
 
 export default function MenuScreen({ route }) {
   const [activeTab, setActiveTab] = useState('Menu');
-  const [items, setItems] = useState([]); // Raw items from API
-  const [filteredItems, setFilteredItems] = useState([]); // Display items
+  const [items, setItems] = useState([]);
+  const [filteredItems, setFilteredItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
-  
-  // Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [activeUnit, setActiveUnit] = useState('All');
   const [activeSize, setActiveSize] = useState('All');
   const [showFilterModal, setShowFilterModal] = useState(false);
-
-
-
-  // Quantity Modal State
   const [quantityModalVisible, setQuantityModalVisible] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [quantity, setQuantity] = useState(1);
   const [selectedVariant, setSelectedVariant] = useState(null);
-
   const [likedItems, setLikedItems] = useState({});
   const { addToCart, goBackToDashboard, activeCustomer, switchCustomer, customers } = useCustomer();
   const navigation = useNavigation();
   
   const fetchingRef = useRef(false);
-
-  // ─── Handle Route Params (Active Customer Force Switch) ───
   useEffect(() => {
     if (route.params?.customerId) {
       if (activeCustomer?.id !== route.params.customerId) {
@@ -64,15 +51,12 @@ export default function MenuScreen({ route }) {
     }
   }, [route.params?.customerId, activeCustomer, switchCustomer, navigation]);
 
-  // ─── Handle initialTab param (e.g. from LandingScreen "View Deals") ───
   useEffect(() => {
     if (route.params?.initialTab) {
       setActiveTab(route.params.initialTab);
       navigation.setParams({ initialTab: undefined });
     }
   }, [route.params?.initialTab, navigation]);
-
-  // Derived Filter Options
   const categories = React.useMemo(() => {
     if (activeTab === 'Deals') return [];
     return getUniqueValues(items, 'category');
@@ -85,22 +69,15 @@ export default function MenuScreen({ route }) {
 
   const sizes = React.useMemo(() => {
     if (activeTab === 'Deals') return [];
-    
-    // Filter items by category if one is selected, so we only show relevant sizes
+
     let targetItems = items;
     if (selectedCategory !== 'All') {
       targetItems = items.filter(item => item.category === selectedCategory);
     }
-    
-    // For Menu (products), sizes are in variants
-    // For Retail, assuming size is in variants or part of name/unit. 
-    // Data mapping for Retail needs to include sizes if available.
-    // Let's extract size from variants if checking raw products, or mapping.
+
     const allSizes = targetItems.flatMap(item => item.variants?.map(v => v.size) || []).filter(Boolean);
     return ['All', ...new Set(allSizes)];
   }, [items, activeTab, selectedCategory]);
-
-  // Load liked items
   useEffect(() => {
     const loadLikedItems = async () => {
       try {
@@ -148,8 +125,6 @@ export default function MenuScreen({ route }) {
       } else if (tab === 'Retail') {
         res = await inventoryAPI.getAll();
         const inventoryItems = res.data?.data || [];
-        
-        // ─── Filter Logic ───sale items
         const saleItems = inventoryItems.filter(item => 
           item.product && 
           item.product.isServiceSupply !== true && 
@@ -168,12 +143,11 @@ export default function MenuScreen({ route }) {
           unitType: item.product.unitType,
           quantity: item.quantity,
           lowStockThreshold: item.lowStockThreshold,
-          variants: item.product.variants, // Include variants for size filtering
+          variants: item.product.variants,
           isRetail: true,
         }));
 
       } else {
-        // Menu - Fetch ALL for client-side filtering
         res = await productsAPI.getAll({});
         const allProducts = res.data?.data || [];
         rawItems = allProducts
@@ -192,32 +166,23 @@ export default function MenuScreen({ route }) {
     }
   }, []);
 
-  // Initial Fetch on Tab Change
   useEffect(() => {
     fetchItems(activeTab);
-    // Reset filters on tab change
     setSelectedCategory('All');
     setActiveUnit('All');
     setActiveSize('All');
     setSearchQuery('');
   }, [activeTab, fetchItems]);
-
-  // Client-side Filtering Logic
   useEffect(() => {
     let result = items;
-
-    // 1. Search (Menu only usually, but good for all?)
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
       result = result.filter(item => item.name.toLowerCase().includes(q));
     }
-
-    // 2. Category
     if (selectedCategory !== 'All') {
       result = result.filter(item => item.category === selectedCategory);
     }
 
-    // 3. Unit (Retail only)
     if (activeTab === 'Retail' && activeUnit !== 'All') {
       result = result.filter(item => item.unitType === activeUnit);
     }
@@ -239,17 +204,15 @@ export default function MenuScreen({ route }) {
   }, [activeTab, fetchItems]);
 
   const handleAddToCart = useCallback((item) => {
-    // ─── Robustness Check: Recover Session if needed ───
-    let currentCustomer = activeCustomer;
 
-    // If no active customer in context, but we have a param, try to find and switch to them immediately
+    let currentCustomer = activeCustomer;
     if (!currentCustomer && route.params?.customerId) {
         console.log("⚠️ No active customer context. Attempting to recover from params:", route.params.customerId);
         const found = customers.find(c => c.id === route.params.customerId);
         if (found) {
             console.log("✅ Recovered customer from params. Switching...", found.name);
             switchCustomer(found.id);
-            currentCustomer = found; // Use found customer for this operation
+            currentCustomer = found;
         }
     }
 
@@ -265,18 +228,13 @@ export default function MenuScreen({ route }) {
       );
       return;
     }
-
-    // Prepare for Modal
     setSelectedProduct(item);
     setQuantity(1);
-    
-    // Default variant logic
     if (item.variants && item.variants.length > 0) {
        setSelectedVariant(item.variants[0]);
     } else {
        setSelectedVariant(null);
     }
-    
     setQuantityModalVisible(true);
   }, [addToCart, activeCustomer, navigation, route.params?.customerId, customers, switchCustomer]);
 
@@ -328,20 +286,15 @@ export default function MenuScreen({ route }) {
             resizeMode="cover"
           />
           <View className="absolute inset-0 bg-black/30" />
-          
-          {/* Hot Deal Badge */}
+
           <View className="absolute top-3 left-3 bg-primary px-3 py-1.5 rounded-full flex-row items-center">
             <Ionicons name="flame" size={14} color="white" />
             <Text className="text-white text-xs font-bold ml-1">HOT DEAL</Text>
           </View>
-          
-          {/* Rating Badge */}
           <View className="absolute top-3 right-14 bg-dark/80 px-2 py-1 rounded-full flex-row items-center">
             <Ionicons name="star" size={12} color="#fbbf24" />
             <Text className="text-white text-xs font-bold ml-1">{rating}</Text>
           </View>
-          
-          {/* Like Button */}
           <TouchableOpacity 
             className="absolute top-3 right-3 w-8 h-8 bg-dark/80 rounded-full items-center justify-center"
             onPress={() => toggleLike(item.id || item._id)}
@@ -352,8 +305,6 @@ export default function MenuScreen({ route }) {
               color={isLiked ? "#ef4444" : "white"} 
             />
           </TouchableOpacity>
-          
-          {/* Price */}
           <View className="absolute bottom-3 right-3 bg-primary rounded-xl px-4 py-2">
             <Text className="text-white text-lg font-bold">Rs. {(item.dealPrice || 0).toFixed(0)}</Text>
           </View>
@@ -400,8 +351,6 @@ export default function MenuScreen({ route }) {
       </TouchableOpacity>
     );
   };
-
-  // Render Retail Card
   const renderRetailCard = ({ item }) => {
     const rating = getSimulatedRating(item.id || item.inventoryId || 'retail');
     const isLiked = likedItems[item.id || item.inventoryId];
@@ -469,8 +418,6 @@ export default function MenuScreen({ route }) {
       </View>
     );
   };
-
-  // Render Product Card (Menu)
   const renderProductCard = ({ item }) => {
     const rating = getSimulatedRating(item.id || item._id || 'product');
     const isLiked = likedItems[item.id || item._id];
@@ -483,21 +430,16 @@ export default function MenuScreen({ route }) {
             className="w-full h-36 bg-dark-300"
             resizeMode="cover"
           />
-          
-          {/* Category Badge */}
           {item.category && (
             <View className="absolute top-3 left-3 bg-dark/80 px-3 py-1 rounded-full">
               <Text className="text-gray-300 text-xs font-medium">{item.category}</Text>
             </View>
           )}
-          
-          {/* Rating Badge */}
+
           <View className="absolute top-3 right-14 bg-primary/90 px-2 py-1 rounded-full flex-row items-center">
             <Ionicons name="star" size={12} color="white" />
             <Text className="text-white text-xs font-bold ml-1">{rating}</Text>
           </View>
-          
-          {/* Like Button */}
           <TouchableOpacity 
             className="absolute top-3 right-3 w-8 h-8 bg-dark/80 rounded-full items-center justify-center"
             onPress={() => toggleLike(item.id || item._id)}
@@ -519,8 +461,6 @@ export default function MenuScreen({ route }) {
               Rs. {(item.basePrice || item.price || 0).toFixed(0)}
             </Text>
           </View>
-          
-          {/* Display Sizes if available */}
           {item.variants && item.variants.length > 0 && (
              <View className="flex-row flex-wrap gap-1 mb-2">
                 {item.variants.map((v, idx) => (
@@ -562,7 +502,6 @@ export default function MenuScreen({ route }) {
 
   return (
     <SafeAreaView className="flex-1 bg-dark" edges={['top']}>
-      {/* Custom Header */}
       <View className="px-4 py-3 bg-dark flex-row justify-between items-center">
         <View>
           <Text className="text-white text-2xl font-bold">{APP_NAME}</Text>
@@ -583,8 +522,6 @@ export default function MenuScreen({ route }) {
            <Text className="text-white ml-2 text-xs font-bold">Customers</Text>
         </TouchableOpacity>
       </View>
-
-      {/* Tab Bar */}
       <View className="flex-row px-4 pb-3 gap-3">
         {tabs.map((tab) => (
           <TouchableOpacity 
@@ -614,10 +551,7 @@ export default function MenuScreen({ route }) {
           </TouchableOpacity>
         ))}
       </View>
-
-      {/* Search & Filters */}
       <View className="px-4 pb-3">
-        {/* Search Bar with Filter Button */}
         <View className="flex-row items-center gap-2 mb-3">
           <View className="flex-1 flex-row items-center bg-dark-200 rounded-xl px-4 border border-dark-300">
             <Ionicons name="search" size={20} color="#9ca3af" />
@@ -634,8 +568,6 @@ export default function MenuScreen({ route }) {
               </TouchableOpacity>
             )}
           </View>
-
-          {/* Filter Button */}
           <TouchableOpacity 
             onPress={() => setShowFilterModal(true)}
             className={`p-3 rounded-xl border ${
@@ -651,8 +583,6 @@ export default function MenuScreen({ route }) {
             />
           </TouchableOpacity>
         </View>
-        
-        {/* Active Filters Summary (Optional - small chips if filtered) */}
         {(selectedCategory !== 'All' || activeUnit !== 'All' || activeSize !== 'All') && (
            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-2">
               {selectedCategory !== 'All' && (
@@ -781,8 +711,6 @@ export default function MenuScreen({ route }) {
                     </View>
                   </View>
                 )}
-
-                {/* Units (Retail Only) */}
                 {units.length > 1 && (
                   <View className="mb-6">
                     <Text className="text-gray-400 text-sm font-bold mb-3 uppercase tracking-wider">Unit Type</Text>
@@ -807,8 +735,6 @@ export default function MenuScreen({ route }) {
                     </View>
                   </View>
                 )}
-
-                 {/* Sizes */}
                 {sizes.length > 1 && (
                   <View className="mb-6">
                      <Text className="text-gray-400 text-sm font-bold mb-3 uppercase tracking-wider">Size</Text>
@@ -844,8 +770,6 @@ export default function MenuScreen({ route }) {
           </View>
         </View>
       </Modal>
-
-      {/* Quantity & Variant Selection Modal */}
       <Modal
         visible={quantityModalVisible}
         transparent={true}
@@ -890,8 +814,6 @@ export default function MenuScreen({ route }) {
                      </View>
                    </View>
                  )}
-
-                 {/* Quantity Selector */}
                  <View className="mb-8">
                     <Text className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-3">Quantity</Text>
                     <View className="flex-row items-center justify-between bg-dark-300 rounded-xl p-2 border border-dark-400">
@@ -910,8 +832,6 @@ export default function MenuScreen({ route }) {
                         </TouchableOpacity>
                     </View>
                  </View>
-                  
-                 {/* Footer Actions */}
                  <View className="flex-row gap-3">
                    <TouchableOpacity 
                      className="flex-1 bg-dark-300 py-4 rounded-xl items-center border border-dark-400"
