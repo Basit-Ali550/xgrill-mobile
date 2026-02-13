@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { authAPI, setAuthToken } from '../api/client';
+import { authAPI, setAuthToken, setOnUnauthorized } from '../api/client';
 import { STORAGE_KEYS, getItem, setItem, removeItem } from '../utils/storage';
 
 const AuthContext = createContext(null);
@@ -12,6 +12,11 @@ export function AuthProvider({ children }) {
   // Load stored auth on mount
   useEffect(() => {
     loadStoredAuth();
+  }, []);
+
+  // Register logout callback for API client (401 errors)
+  useEffect(() => {
+    setOnUnauthorized(logout);
   }, []);
 
   const loadStoredAuth = async () => {

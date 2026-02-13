@@ -15,9 +15,29 @@ api.interceptors.request.use(
     return Promise.reject(error);
   }
 );
+let onUnauthorizedCallback = null;
+
+export const setOnUnauthorized = (callback) => {
+  onUnauthorizedCallback = callback;
+};
+
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error) => {
+    const originalRequest = error.config;
+
+    // Check for 401 Unauthorized
+    if (error.response && error.response.status === 401) {
+      if (onUnauthorizedCallback) {
+        // Prevent infinite loops if logout itself causes 401 (unlikely but safe)
+        if (!originalRequest._retry) {
+          originalRequest._retry = true;
+          console.warn('🔒 401 Unauthorized detected. Triggering auto-logout.');
+          onUnauthorizedCallback();
+        }
+      }
+    }
+
     if (error.response) {
       const message = error.response.data?.message || 'Something went wrong';
       error.message = message;
