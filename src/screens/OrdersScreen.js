@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { View, Text, FlatList, RefreshControl, ActivityIndicator, Alert, TouchableOpacity, TextInput } from 'react-native';
+import { View, Text, FlatList, RefreshControl, ActivityIndicator, Alert, TouchableOpacity, TextInput, ScrollView } from 'react-native';
 import { ordersAPI } from '../api/client';
 import { Ionicons } from '@expo/vector-icons';
 import { format } from 'date-fns';
@@ -21,6 +21,7 @@ export default function OrdersScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState('Active'); // 'All', 'Active', 'Inactive'
   const [filterDropdownVisible, setFilterDropdownVisible] = useState(false);
+  const [orderStatusFilter, setOrderStatusFilter] = useState('All'); // 'All', 'Pending', 'Preparing', 'Prepared', 'Delivered'
   const { customers, switchCustomer, hasActiveCustomer, addCustomer, toggleCustomerStatus } = useCustomer();
   const { socket, isConnected } = useSocket();
   const navigation = useNavigation();
@@ -258,12 +259,47 @@ export default function OrdersScreen() {
       }
     });
 
+    // 3. Compute aggregate order status for each group
+    // Flow: PENDING → PREPARING → PREPARED → OUT_FOR_DELIVERY → DELIVERED → COMPLETED
+    Object.values(groups).forEach(g => {
+      if (g.orders.length === 0) {
+        g.aggregateStatus = g.cartItemCount > 0 ? 'In Cart' : 'No Orders';
+        return;
+      }
+      const statuses = g.orders.map(o => o.status?.toUpperCase());
+      // Exact match — all orders at the same status
+      if (statuses.every(s => s === 'COMPLETED')) g.aggregateStatus = 'All Completed';
+      else if (statuses.every(s => s === 'DELIVERED')) g.aggregateStatus = 'All Delivered';
+      else if (statuses.every(s => s === 'PREPARED')) g.aggregateStatus = 'All Prepared';
+      else if (statuses.every(s => s === 'CANCELLED')) g.aggregateStatus = 'All Cancelled';
+      // Partial / in-progress statuses
+      else if (statuses.some(s => s === 'OUT_FOR_DELIVERY')) g.aggregateStatus = 'On the Way';
+      else if (statuses.some(s => s === 'PREPARING')) g.aggregateStatus = 'Preparing';
+      else if (statuses.some(s => s === 'PENDING')) g.aggregateStatus = 'Pending';
+      else if (statuses.some(s => s === 'PREPARED')) g.aggregateStatus = 'Prepared';
+      else if (statuses.some(s => s === 'DELIVERED')) g.aggregateStatus = 'Delivered';
+      else g.aggregateStatus = 'Mixed';
+    });
+
     let result = Object.values(groups);
 
-    // Filter by Status
+    // Filter by Customer Status (Active/Inactive)
     if (filterStatus !== 'All') {
       const showActive = filterStatus === 'Active';
       result = result.filter(g => g.isActive === showActive);
+    }
+
+    // Filter by Order Status
+    if (orderStatusFilter !== 'All') {
+      const filterMap = {
+        'Pending': (g) => g.orders.some(o => o.status?.toUpperCase() === 'PENDING'),
+        'Preparing': (g) => g.orders.some(o => o.status?.toUpperCase() === 'PREPARING'),
+        'Prepared': (g) => g.orders.every(o => o.status?.toUpperCase() === 'PREPARED'),
+        'Delivered': (g) => g.orders.every(o => o.status?.toUpperCase() === 'DELIVERED'),
+        'Completed': (g) => g.orders.every(o => o.status?.toUpperCase() === 'COMPLETED'),
+      };
+      const filterFn = filterMap[orderStatusFilter];
+      if (filterFn) result = result.filter(g => g.orders.length > 0 && filterFn(g));
     }
 
     // Filter by Search Query
@@ -277,7 +313,7 @@ export default function OrdersScreen() {
 
     // Sort groups: most recent activity first
     return result.sort((a, b) => b.lastActivity - a.lastActivity);
-  }, [orders, customers, filterStatus, searchQuery]);
+  }, [orders, customers, filterStatus, searchQuery, orderStatusFilter]);
 
   const renderOrderItems = (order) => {
     return (order.items || []).map((orderItem, index) => {
@@ -365,6 +401,26 @@ export default function OrdersScreen() {
                     • Cart: {group.cartItemCount} items (Rs. {group.cartTotal})
                     </Text>
                 )}
+                {/* Aggregate Order Status Badge */}
+                {group.orders.length > 0 && (() => {
+                  const statusStyles = {
+                    'All Prepared': { bg: 'bg-purple-500/15', text: 'text-purple-400', icon: 'checkmark-done' },
+                    'All Delivered': { bg: 'bg-green-500/15', text: 'text-green-400', icon: 'checkmark-circle' },
+                    'All Completed': { bg: 'bg-teal-500/15', text: 'text-teal-400', icon: 'checkmark-done-circle' },
+                    'All Cancelled': { bg: 'bg-red-500/15', text: 'text-red-400', icon: 'close-circle' },
+                    'Preparing': { bg: 'bg-blue-500/15', text: 'text-blue-400', icon: 'flame' },
+                    'Pending': { bg: 'bg-orange-500/15', text: 'text-orange-400', icon: 'time' },
+                    'Prepared': { bg: 'bg-purple-500/15', text: 'text-purple-400', icon: 'checkmark-done' },
+                    'On the Way': { bg: 'bg-cyan-500/15', text: 'text-cyan-400', icon: 'bicycle' },
+                  };
+                  const style = statusStyles[group.aggregateStatus] || { bg: 'bg-gray-500/15', text: 'text-gray-400', icon: 'help-circle' };
+                  return (
+                    <View className={`flex-row items-center ${style.bg} px-1.5 py-0.5 rounded`}>
+                      <Ionicons name={style.icon} size={10} color={style.text === 'text-purple-400' ? '#a855f7' : style.text === 'text-green-400' ? '#22c55e' : style.text === 'text-teal-400' ? '#14b8a6' : style.text === 'text-red-400' ? '#ef4444' : style.text === 'text-blue-400' ? '#3b82f6' : style.text === 'text-orange-400' ? '#f97316' : style.text === 'text-cyan-400' ? '#06b6d4' : '#9ca3af'} />
+                      <Text className={`${style.text} text-[10px] font-bold ml-1`}>{group.aggregateStatus}</Text>
+                    </View>
+                  );
+                })()}
             </View>
           </View>
 
@@ -582,6 +638,31 @@ export default function OrdersScreen() {
               )}
            </View>
         </View>
+
+        {/* Order Status Filter Tabs */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-2" contentContainerStyle={{ gap: 6 }}>
+          {['All', 'Pending', 'Preparing', 'Prepared', 'Delivered', 'Completed'].map((tab) => {
+            const isActive = orderStatusFilter === tab;
+            const tabColors = {
+              'All': { active: 'bg-white', text: 'text-black', inactive: 'bg-dark-200', inactiveText: 'text-gray-400' },
+              'Pending': { active: 'bg-orange-500', text: 'text-white', inactive: 'bg-dark-200', inactiveText: 'text-orange-400' },
+              'Preparing': { active: 'bg-blue-500', text: 'text-white', inactive: 'bg-dark-200', inactiveText: 'text-blue-400' },
+              'Prepared': { active: 'bg-purple-500', text: 'text-white', inactive: 'bg-dark-200', inactiveText: 'text-purple-400' },
+              'Delivered': { active: 'bg-green-600', text: 'text-white', inactive: 'bg-dark-200', inactiveText: 'text-green-400' },
+              'Completed': { active: 'bg-teal-500', text: 'text-white', inactive: 'bg-dark-200', inactiveText: 'text-teal-400' },
+            };
+            const colors = tabColors[tab];
+            return (
+              <TouchableOpacity
+                key={tab}
+                onPress={() => setOrderStatusFilter(tab)}
+                className={`px-3 py-1.5 rounded-full border ${isActive ? colors.active + ' border-transparent' : colors.inactive + ' border-dark-300'}`}
+              >
+                <Text className={`text-xs font-bold ${isActive ? colors.text : colors.inactiveText}`}>{tab}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
       </View>
       
       <View className="px-4 flex-1"> 
