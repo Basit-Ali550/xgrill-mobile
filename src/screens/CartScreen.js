@@ -17,6 +17,9 @@ export default function CartScreen() {
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const navigation = useNavigation();
 
+  // 🔍 Debug logging
+  console.log(`🛒 CartScreen render - activeCustomer: ${activeCustomer?.name || 'NONE'}, cart length: ${cart.length}, hasActiveCustomer: ${hasActiveCustomer}`);
+
   const handleCheckout = () => {
     if (cart.length === 0) return;
     

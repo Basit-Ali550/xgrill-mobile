@@ -13,6 +13,19 @@ LogBox.ignoreLogs([
   'SafeAreaView has been deprecated',
 ]);
 
+// 🔍 Global error handler to capture exact stack trace for debugging
+const originalHandler = ErrorUtils.getGlobalHandler();
+ErrorUtils.setGlobalHandler((error, isFatal) => {
+  if (error && error.message && error.message.includes('customers')) {
+    console.error('🚨🚨🚨 CAUGHT CUSTOMERS ERROR 🚨🚨🚨');
+    console.error('Error message:', error.message);
+    console.error('Stack trace:', error.stack);
+  }
+  if (originalHandler) {
+    originalHandler(error, isFatal);
+  }
+});
+
 export default function App() {
   return (
     <SafeAreaProvider>

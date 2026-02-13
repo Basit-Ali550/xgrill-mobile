@@ -48,33 +48,71 @@ export default function OrdersScreen() {
   useEffect(() => {
     if (!socket) return;
 
+    // On any status update, refetch all orders to get complete fresh data
     const handleStatusUpdate = (data) => {
+      console.log('📡 Received order status update:', data.orderNumber, '→', data.status);
+      // Immediately patch local state for instant UI feedback
       setOrders(prev => 
         prev.map(order => 
           order.id === data.orderId 
-            ? { ...order, status: data.status }
+            ? { ...order, status: data.status, ...(data.totalAmount !== undefined ? { totalAmount: data.totalAmount } : {}) }
             : order
         )
       );
     };
 
     const handleNewOrder = (order) => {
+      console.log('📡 Received new order:', order.orderNumber || order.id);
       setOrders(prev => {
         if (prev.find(o => o.id === order.id)) return prev;
         return [order, ...prev];
       });
     };
 
+    // Re-fetch orders when socket reconnects (may have missed events while disconnected)
+    const handleReconnect = () => {
+      console.log('🔄 Socket reconnected, refreshing orders...');
+      fetchOrders();
+    };
+
     socket.on('order_status_update', handleStatusUpdate);
     socket.on('my_order_updated', handleStatusUpdate);
     socket.on('new_order', handleNewOrder);
+    socket.on('connect', handleReconnect);
 
     return () => {
       socket.off('order_status_update', handleStatusUpdate);
       socket.off('my_order_updated', handleStatusUpdate);
       socket.off('new_order', handleNewOrder);
+      socket.off('connect', handleReconnect);
     };
   }, [socket]);
+
+  // ─── Auto-End Session Logic ──────────────────────────────
+  useEffect(() => {
+    if (!customers || !Array.isArray(customers) || customers.length === 0) return;
+
+    customers.forEach(customer => {
+      if (!customer || !customer.isActive) return;
+
+      const customerOrders = orders.filter(
+        o => o.customerName === customer.name || (o.customerPhone && o.customerPhone === customer.phone)
+      );
+
+      if (customerOrders.length > 0) {
+        const allCompleted = customerOrders.every(order => 
+          ['COMPLETED', 'DELIVERED', 'CANCELLED'].includes(order.status?.toUpperCase())
+        );
+
+        if (allCompleted) {
+           console.log(`Auto-ending session for ${customer.name} (All orders completed)`);
+           toggleCustomerStatus(customer.id);
+        }
+      }
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orders, customers]);
+
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -122,6 +160,10 @@ export default function OrdersScreen() {
     let targetCustomerId;
     
     if (localCustomer) {
+      // If customer exists but is inactive, reactivate them
+      if (!localCustomer.isActive) {
+        toggleCustomerStatus(localCustomer.id);
+      }
       switchCustomer(localCustomer.id);
       targetCustomerId = localCustomer.id;
     } else {
@@ -247,7 +289,7 @@ export default function OrdersScreen() {
       return (
         <View key={`${order.id}-${index}`} className="flex-row justify-between items-center mb-1.5">
           <View className="flex-1 mr-2">
-            <Text className="text-gray-300 text-sm">{qty}x {name}</Text>
+            <Text className="text-gray-300 text-sm">{qty}= {name}</Text>
           </View>
           <Text className="text-gray-500 text-xs">Rs. {(price * qty).toFixed(0)}</Text>
           
@@ -327,19 +369,17 @@ export default function OrdersScreen() {
           </View>
 
           <View className="flex-row items-center gap-3">
-            {/* Add Button (Always visible if Active) */}
-            {group.isActive && (
-              <TouchableOpacity
-                onPress={(e) => {
-                  e.stopPropagation();
-                  handleAddItems(group.customerName, group.customerPhone);
-                }}
-                className="bg-primary/20 p-2 rounded-full"
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              >
-                <Ionicons name="add" size={20} color="#f97316" />
-              </TouchableOpacity>
-            )}
+            {/* Add Button (Always visible) */}
+            <TouchableOpacity
+              onPress={(e) => {
+                e.stopPropagation();
+                handleAddItems(group.customerName, group.customerPhone);
+              }}
+              className="bg-primary/20 p-2 rounded-full"
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Ionicons name="add" size={20} color="#f97316" />
+            </TouchableOpacity>
 
             <View className="items-end">
               <Text className="text-white font-extrabold text-lg">
@@ -415,12 +455,12 @@ export default function OrdersScreen() {
                   </View>
 
                   {/* Order Total */}
-                  <View className="flex-row justify-between pt-2 border-t border-dark-400">
+                  {/* <View className="flex-row justify-between pt-2 border-t border-dark-400">
                     <Text className="text-gray-500 text-xs">Order Total</Text>
                     <Text className="text-primary font-bold text-sm">
                       Rs. {(order.totalAmount || 0).toFixed(0)}
                     </Text>
-                  </View>
+                  </View> */}
                 </View>
               );
             })}
@@ -441,16 +481,14 @@ export default function OrdersScreen() {
                      </Text>
                    </TouchableOpacity>
 
-                   {/* Add Items (Only if Active) */}
-                   {group.isActive && (
-                      <TouchableOpacity 
-                        className="flex-1 p-3 flex-row justify-center items-center bg-primary/5"
-                        onPress={() => handleAddItems(group.customerName, group.customerPhone)}
-                      >
-                        <Ionicons name="add-circle" size={18} color="#f97316" />
-                        <Text className="text-primary font-bold text-sm ml-2">Add Items</Text>
-                      </TouchableOpacity>
-                   )}
+                   {/* Add Items (Always Visible - Reactivates if needed) */}
+                   <TouchableOpacity 
+                     className="flex-1 p-3 flex-row justify-center items-center bg-primary/5"
+                     onPress={() => handleAddItems(group.customerName, group.customerPhone)}
+                   >
+                     <Ionicons name="add-circle" size={18} color="#f97316" />
+                     <Text className="text-primary font-bold text-sm ml-2">Add Items</Text>
+                   </TouchableOpacity>
                 </View>
              )}
           </View>

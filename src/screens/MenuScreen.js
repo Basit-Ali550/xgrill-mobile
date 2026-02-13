@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { 
   View, Text, FlatList, TouchableOpacity, Image, 
-  ActivityIndicator, RefreshControl, TextInput, ScrollView, Alert
+  ActivityIndicator, RefreshControl, TextInput, ScrollView, Alert, Modal
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { productsAPI, dealsAPI, inventoryAPI } from '../api/client';
@@ -37,25 +37,32 @@ export default function MenuScreen({ route }) {
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [activeUnit, setActiveUnit] = useState('All');
   const [activeSize, setActiveSize] = useState('All');
+  const [showFilterModal, setShowFilterModal] = useState(false);
 
   const [likedItems, setLikedItems] = useState({});
-  const { addToCart, goBackToDashboard, activeCustomer, switchCustomer } = useCustomer();
+  const { addToCart, goBackToDashboard, activeCustomer, switchCustomer, customers } = useCustomer();
   const navigation = useNavigation();
   
   const fetchingRef = useRef(false);
 
-  // ─── Handle Route Params (Active Customer Force Switch) ───
   // ─── Handle Route Params (Active Customer Force Switch) ───
   useEffect(() => {
     if (route.params?.customerId) {
       if (activeCustomer?.id !== route.params.customerId) {
         switchCustomer(route.params.customerId);
       } else {
-        // Only clear params once the switch is successful/confirmed
         navigation.setParams({ customerId: undefined });
       }
     }
   }, [route.params?.customerId, activeCustomer, switchCustomer, navigation]);
+
+  // ─── Handle initialTab param (e.g. from LandingScreen "View Deals") ───
+  useEffect(() => {
+    if (route.params?.initialTab) {
+      setActiveTab(route.params.initialTab);
+      navigation.setParams({ initialTab: undefined });
+    }
+  }, [route.params?.initialTab, navigation]);
 
   // Derived Filter Options
   const categories = React.useMemo(() => {
@@ -70,13 +77,20 @@ export default function MenuScreen({ route }) {
 
   const sizes = React.useMemo(() => {
     if (activeTab === 'Deals') return [];
+    
+    // Filter items by category if one is selected, so we only show relevant sizes
+    let targetItems = items;
+    if (selectedCategory !== 'All') {
+      targetItems = items.filter(item => item.category === selectedCategory);
+    }
+    
     // For Menu (products), sizes are in variants
     // For Retail, assuming size is in variants or part of name/unit. 
     // Data mapping for Retail needs to include sizes if available.
     // Let's extract size from variants if checking raw products, or mapping.
-    const allSizes = items.flatMap(item => item.variants?.map(v => v.size) || []).filter(Boolean);
+    const allSizes = targetItems.flatMap(item => item.variants?.map(v => v.size) || []).filter(Boolean);
     return ['All', ...new Set(allSizes)];
-  }, [items, activeTab]);
+  }, [items, activeTab, selectedCategory]);
 
   // Load liked items
   useEffect(() => {
@@ -119,7 +133,9 @@ export default function MenuScreen({ route }) {
       
       if (tab === 'Deals') {
         res = await dealsAPI.getAll();
-        rawItems = (res.data?.data || []).filter(d => d.isActive);
+        rawItems = (res.data?.data || [])
+          .filter(d => d.isActive)
+          .map(d => ({ ...d, id: d.id || d._id }));
 
       } else if (tab === 'Retail') {
         res = await inventoryAPI.getAll();
@@ -134,7 +150,7 @@ export default function MenuScreen({ route }) {
         );
         
         rawItems = saleItems.map(item => ({
-          id: item.product.id,
+          id: item.product.id || item.product._id,
           inventoryId: item.id,
           name: item.product.name,
           image: item.product.image,
@@ -152,10 +168,9 @@ export default function MenuScreen({ route }) {
         // Menu - Fetch ALL for client-side filtering
         res = await productsAPI.getAll({});
         const allProducts = res.data?.data || [];
-        rawItems = allProducts.filter(p => 
-          !p.isInventoryOnly && 
-          p.isActive !== false
-        );
+        rawItems = allProducts
+          .filter(p => !p.isInventoryOnly && p.isActive !== false)
+          .map(p => ({ ...p, id: p.id || p._id }));
       }
       
       setItems(rawItems);
@@ -216,7 +231,22 @@ export default function MenuScreen({ route }) {
   }, [activeTab, fetchItems]);
 
   const handleAddToCart = useCallback((item) => {
-    if (!activeCustomer) {
+    // ─── Robustness Check: Recover Session if needed ───
+    let currentCustomer = activeCustomer;
+
+    // If no active customer in context, but we have a param, try to find and switch to them immediately
+    if (!currentCustomer && route.params?.customerId) {
+        console.log("⚠️ No active customer context. Attempting to recover from params:", route.params.customerId);
+        const found = customers.find(c => c.id === route.params.customerId);
+        if (found) {
+            console.log("✅ Recovered customer from params. Switching...", found.name);
+            switchCustomer(found.id);
+            currentCustomer = found; // Use found customer for this operation
+        }
+    }
+
+    if (!currentCustomer) {
+      console.warn("❌ handleAddToCart failed: No customer selected.");
       Alert.alert(
         "No Customer Selected",
         "Please select a customer from the Orders dashboard first to start an order.",
@@ -228,12 +258,34 @@ export default function MenuScreen({ route }) {
       return;
     }
 
-    addToCart({
+    let itemToAdd = {
       ...item,
+      id: item.id || item._id, // Ensure ID exists
       isDeal: item.dealPrice !== undefined,
       price: item.dealPrice || item.basePrice || item.price || 0,
-    });
-  }, [addToCart, activeCustomer, navigation]);
+    };
+
+    // If item has variants (sizes) and price is 0 (or we want to default), pick first variant
+    if (item.variants && item.variants.length > 0 && (!itemToAdd.price || itemToAdd.price === 0)) {
+        const defaultVariant = item.variants[0];
+        console.log("ℹ️ Defaulting to first variant:", defaultVariant.size);
+        itemToAdd = {
+            ...itemToAdd,
+            id: `${itemToAdd.id}-${defaultVariant.size}`, // Unique ID for this size
+            price: defaultVariant.price,
+            name: `${item.name} (${defaultVariant.size})`,
+            selectedVariant: defaultVariant
+        };
+    }
+
+    if (!itemToAdd.id) {
+        Alert.alert("Error", "Item has no valid ID and cannot be added.");
+        return;
+    }
+
+    console.log(`🛒 Adding to cart for ${currentCustomer.name}:`, itemToAdd.name, itemToAdd.price);
+    addToCart(itemToAdd);
+  }, [addToCart, activeCustomer, navigation, route.params?.customerId, customers, switchCustomer]);
 
   // Render Deal Card
   const renderDealCard = ({ item }) => {
@@ -298,7 +350,9 @@ export default function MenuScreen({ route }) {
                 {item.productDetails.slice(0, 2).map((prod, idx) => (
                   <View key={idx} className="flex-row items-center mb-1">
                     <View className="w-2 h-2 bg-primary rounded-full mr-2" />
-                    <Text className="text-gray-300 text-sm flex-1">{prod.name}</Text>
+                    <Text className="text-gray-300 text-sm flex-1">
+                       {prod.name} {prod.size ? `(${prod.size})` : ''}
+                    </Text>
                   </View>
                 ))}
                 {item.productDetails.length > 2 && (
@@ -442,6 +496,17 @@ export default function MenuScreen({ route }) {
               Rs. {(item.basePrice || item.price || 0).toFixed(0)}
             </Text>
           </View>
+          
+          {/* Display Sizes if available */}
+          {item.variants && item.variants.length > 0 && (
+             <View className="flex-row flex-wrap gap-1 mb-2">
+                {item.variants.map((v, idx) => (
+                    <View key={idx} className="bg-dark-300 px-2 py-1 rounded border border-dark-400">
+                        <Text className="text-gray-400 text-[10px]">{v.size}</Text>
+                    </View>
+                ))}
+             </View>
+          )}
           {item.description && (
             <Text className="text-gray-400 text-sm mb-3" numberOfLines={2}>
               {item.description}
@@ -529,103 +594,63 @@ export default function MenuScreen({ route }) {
 
       {/* Search & Filters */}
       <View className="px-4 pb-3">
-        {/* Search Bar */}
-        <View className="flex-row items-center bg-dark-200 rounded-xl px-4 border border-dark-300 mb-3">
-          <Ionicons name="search" size={20} color="#9ca3af" />
-          <TextInput
-            className="flex-1 py-3 px-3 text-white"
-            placeholder={`Search ${activeTab.toLowerCase()}...`}
-            placeholderTextColor="#6b7280"
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-          />
-          {searchQuery.length > 0 && (
-            <TouchableOpacity onPress={() => setSearchQuery('')}>
-              <Ionicons name="close-circle" size={20} color="#9ca3af" />
-            </TouchableOpacity>
-          )}
+        {/* Search Bar with Filter Button */}
+        <View className="flex-row items-center gap-2 mb-3">
+          <View className="flex-1 flex-row items-center bg-dark-200 rounded-xl px-4 border border-dark-300">
+            <Ionicons name="search" size={20} color="#9ca3af" />
+            <TextInput
+              className="flex-1 py-3 px-3 text-white"
+              placeholder={`Search ${activeTab.toLowerCase()}...`}
+              placeholderTextColor="#6b7280"
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+            />
+            {searchQuery.length > 0 && (
+              <TouchableOpacity onPress={() => setSearchQuery('')}>
+                <Ionicons name="close-circle" size={20} color="#9ca3af" />
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* Filter Button */}
+          <TouchableOpacity 
+            onPress={() => setShowFilterModal(true)}
+            className={`p-3 rounded-xl border ${
+              (selectedCategory !== 'All' || activeUnit !== 'All' || activeSize !== 'All')
+              ? 'bg-primary border-primary'
+              : 'bg-dark-200 border-dark-300'
+            }`}
+          >
+            <Ionicons 
+              name="options" 
+              size={20} 
+              color={(selectedCategory !== 'All' || activeUnit !== 'All' || activeSize !== 'All') ? "white" : "#9ca3af"} 
+            />
+          </TouchableOpacity>
         </View>
         
-        {/* Filter Rows */}
-        <ScrollView 
-          horizontal 
-          showsHorizontalScrollIndicator={false}
-          className="mb-2"
-          contentContainerStyle={{ paddingRight: 16 }}
-        >
-          {/* Categories */}
-          {categories.length > 1 && categories.map((cat) => (
-            <TouchableOpacity
-              key={`cat-${cat}`}
-              onPress={() => setSelectedCategory(cat === selectedCategory ? 'All' : cat)}
-              className={`mr-2 px-4 py-2 rounded-full border ${
-                selectedCategory === cat 
-                  ? 'bg-primary border-primary' 
-                  : 'bg-dark-200 border-dark-300'
-              }`}
-            >
-              <Text className={`font-medium ${
-                selectedCategory === cat ? 'text-white' : 'text-gray-400'
-              }`}>
-                {cat}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-
-        {/* Units (Retail) */}
-        {units.length > 1 && (
-          <ScrollView 
-            horizontal 
-            showsHorizontalScrollIndicator={false}
-            className="mb-2"
-            contentContainerStyle={{ paddingRight: 16 }}
-          >
-            {units.map((unit) => (
-              <TouchableOpacity
-                key={`unit-${unit}`}
-                onPress={() => setActiveUnit(unit === activeUnit ? 'All' : unit)}
-                className={`mr-2 px-3 py-1.5 rounded-full border ${
-                  activeUnit === unit 
-                    ? 'bg-green-600 border-green-600' 
-                    : 'bg-dark-200 border-dark-300'
-                }`}
-              >
-                <Text className={`text-xs font-medium ${
-                  activeUnit === unit ? 'text-white' : 'text-gray-400'
-                }`}>
-                  {unit}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        )}
-
-        {/* Sizes */}
-        {sizes.length > 1 && (
-          <ScrollView 
-            horizontal 
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ paddingRight: 16 }}
-          >
-            {sizes.map((size) => (
-              <TouchableOpacity
-                key={`size-${size}`}
-                onPress={() => setActiveSize(size === activeSize ? 'All' : size)}
-                className={`mr-2 px-3 py-1.5 rounded-full border ${
-                  activeSize === size 
-                    ? 'bg-purple-600 border-purple-600' 
-                    : 'bg-dark-200 border-dark-300'
-                }`}
-              >
-                <Text className={`text-xs font-medium ${
-                  activeSize === size ? 'text-white' : 'text-gray-400'
-                }`}>
-                  {size}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
+        {/* Active Filters Summary (Optional - small chips if filtered) */}
+        {(selectedCategory !== 'All' || activeUnit !== 'All' || activeSize !== 'All') && (
+           <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-2">
+              {selectedCategory !== 'All' && (
+                <TouchableOpacity onPress={() => setSelectedCategory('All')} className="bg-primary/20 px-3 py-1 rounded-full border border-primary/50 mr-2 flex-row items-center">
+                  <Text className="text-primary text-xs font-bold mr-1">{selectedCategory}</Text>
+                  <Ionicons name="close" size={12} color="#f97316" />
+                </TouchableOpacity>
+              )}
+              {activeUnit !== 'All' && (
+                <TouchableOpacity onPress={() => setActiveUnit('All')} className="bg-green-500/20 px-3 py-1 rounded-full border border-green-500/50 mr-2 flex-row items-center">
+                  <Text className="text-green-500 text-xs font-bold mr-1">{activeUnit}</Text>
+                  <Ionicons name="close" size={12} color="#22c55e" />
+                </TouchableOpacity>
+              )}
+              {activeSize !== 'All' && (
+                <TouchableOpacity onPress={() => setActiveSize('All')} className="bg-purple-500/20 px-3 py-1 rounded-full border border-purple-500/50 mr-2 flex-row items-center">
+                  <Text className="text-purple-500 text-xs font-bold mr-1">{activeSize}</Text>
+                  <Ionicons name="close" size={12} color="#a855f7" />
+                </TouchableOpacity>
+              )}
+           </ScrollView>
         )}
       </View>
 
@@ -677,6 +702,125 @@ export default function MenuScreen({ route }) {
           showsVerticalScrollIndicator={false}
         />
       )}
+
+      {/* Filter Modal */}
+      <Modal
+        visible={showFilterModal}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setShowFilterModal(false)}
+      >
+        <View className="flex-1 bg-black/50 justify-end">
+          <View className="bg-dark-200 rounded-t-3xl p-6 border-t border-dark-300 max-h-[80%]">
+             <View className="flex-row justify-between items-center mb-6">
+                <Text className="text-white text-xl font-bold">Filters</Text>
+                <View className="flex-row items-center gap-4">
+                  {(selectedCategory !== 'All' || activeUnit !== 'All' || activeSize !== 'All') && (
+                    <TouchableOpacity 
+                      onPress={() => {
+                        setSelectedCategory('All');
+                        setActiveUnit('All');
+                        setActiveSize('All');
+                      }}
+                    >
+                      <Text className="text-primary font-bold text-sm">Clear All</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity onPress={() => setShowFilterModal(false)}>
+                     <Ionicons name="close" size={24} color="#999" />
+                  </TouchableOpacity>
+                </View>
+             </View>
+
+             <ScrollView showsVerticalScrollIndicator={false}>
+                {/* Categories */}
+                {categories.length > 1 && (
+                  <View className="mb-6">
+                    <Text className="text-gray-400 text-sm font-bold mb-3 uppercase tracking-wider">Categories</Text>
+                    <View className="flex-row flex-wrap gap-2">
+                      {categories.map((cat) => (
+                        <TouchableOpacity
+                          key={`cat-${cat}`}
+                          onPress={() => setSelectedCategory(cat === selectedCategory ? 'All' : cat)}
+                          className={`px-4 py-2 rounded-full border mb-2 ${
+                            selectedCategory === cat 
+                              ? 'bg-primary border-primary' 
+                              : 'bg-dark-300 border-dark-400'
+                          }`}
+                        >
+                          <Text className={`font-medium ${
+                            selectedCategory === cat ? 'text-white' : 'text-gray-400'
+                          }`}>
+                            {cat}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </View>
+                )}
+
+                {/* Units (Retail Only) */}
+                {units.length > 1 && (
+                  <View className="mb-6">
+                    <Text className="text-gray-400 text-sm font-bold mb-3 uppercase tracking-wider">Unit Type</Text>
+                    <View className="flex-row flex-wrap gap-2">
+                       {units.map((unit) => (
+                          <TouchableOpacity
+                            key={`unit-${unit}`}
+                            onPress={() => setActiveUnit(unit === activeUnit ? 'All' : unit)}
+                            className={`px-4 py-2 rounded-full border mb-2 ${
+                              activeUnit === unit 
+                                ? 'bg-green-600 border-green-600' 
+                                : 'bg-dark-300 border-dark-400'
+                            }`}
+                          >
+                            <Text className={`font-medium ${
+                              activeUnit === unit ? 'text-white' : 'text-gray-400'
+                            }`}>
+                              {unit}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                    </View>
+                  </View>
+                )}
+
+                {/* Sizes */}
+                {sizes.length > 1 && (
+                  <View className="mb-6">
+                     <Text className="text-gray-400 text-sm font-bold mb-3 uppercase tracking-wider">Size</Text>
+                     <View className="flex-row flex-wrap gap-2">
+                        {sizes.map((size) => (
+                          <TouchableOpacity
+                            key={`size-${size}`}
+                            onPress={() => setActiveSize(size === activeSize ? 'All' : size)}
+                            className={`px-4 py-2 rounded-full border mb-2 ${
+                              activeSize === size 
+                                ? 'bg-purple-600 border-purple-600' 
+                                : 'bg-dark-300 border-dark-400'
+                            }`}
+                          >
+                            <Text className={`font-medium ${
+                              activeSize === size ? 'text-white' : 'text-gray-400'
+                            }`}>
+                              {size}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                     </View>
+                  </View>
+                )}
+             </ScrollView>
+
+             <TouchableOpacity 
+                className="bg-primary py-4 rounded-xl items-center mt-2"
+                onPress={() => setShowFilterModal(false)}
+             >
+                <Text className="text-white font-bold text-lg">Apply Filters</Text>
+             </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
