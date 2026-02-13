@@ -41,9 +41,29 @@ export default function CartScreen() {
             quantity: item.quantity,
           };
         }
+        
+        let productId = item._id || item.id;
+        let size = null;
+        
+        // Recover original Product ID if it's a variant
+        if (item.selectedVariant) {
+           size = item.selectedVariant.size;
+           // If ID is composite (contains size), strip it
+           // Format: `${id}-${size}`
+           if (typeof productId === 'string' && productId.includes(size)) {
+              // Be careful not to strip from valid ID if it happens to contain size string elsewhere?
+              // Safer: remove last occurrence of `-${size}`
+              const suffix = `-${size}`;
+              if (productId.endsWith(suffix)) {
+                  productId = productId.slice(0, -suffix.length);
+              }
+           }
+        }
+
         return {
-          productId: item._id || item.id,
+          productId,
           quantity: item.quantity,
+          size, 
         };
       });
 
