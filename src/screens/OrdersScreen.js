@@ -234,6 +234,14 @@ export default function OrdersScreen() {
     // 2. Merge local customers
     customers.forEach(localC => {
       const key = localC.name;
+      const createdDate = localC.createdAt ? new Date(localC.createdAt).toISOString().split('T')[0] : null;
+      const hasCartItems = localC.cart && localC.cart.length > 0;
+      const hasOrdersToday = !!groups[key];
+
+      if (!hasOrdersToday && createdDate !== today && !hasCartItems) {
+        return;
+      }
+
       if (!groups[key]) {
         groups[key] = {
           customerName: key,
