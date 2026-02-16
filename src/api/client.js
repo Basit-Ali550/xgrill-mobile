@@ -66,7 +66,7 @@ export const productsAPI = {
 };
 
 export const ordersAPI = {
-  getMyOrders: () => api.get('/orders/my'),
+  getMyOrders: (params) => api.get('/orders/my', { params }),
   placeOrder: (payload) => api.post('/orders', payload),
   cancelOrder: (id) => api.patch(`/orders/${id}/cancel`),
   getById: (id) => api.get(`/orders/${id}`),

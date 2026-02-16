@@ -17,6 +17,15 @@ export default function NewCustomerModal({ visible, onClose }) {
       return;
     }
 
+    if (!customerPhone.trim()) {
+      Alert.alert("Error", "Please enter phone number");
+      return;
+    }
+    if (customerPhone.trim().length < 11) {
+      Alert.alert("Error", "Phone number must be at least 11 digits");
+      return;
+    }
+
     const newCustomer = addCustomer(customerName, customerPhone);
     setCustomerName('');
     setCustomerPhone('');
@@ -60,10 +69,10 @@ export default function NewCustomerModal({ visible, onClose }) {
                       autoFocus
                   />
 
-                  <Text className="text-gray-400 text-sm mb-2">Phone Number (Optional)</Text>
+                  <Text className="text-gray-400 text-sm mb-2">Phone Number <Text className="text-red-500">*</Text></Text>
                   <TextInput
                       className="bg-dark-300 text-white p-4 rounded-xl mb-6 border border-dark-400"
-                      placeholder="Enter phone number"
+                      placeholder="Enter phone number (min 11 digits)"
                       placeholderTextColor="#666"
                       value={customerPhone}
                       onChangeText={setCustomerPhone}

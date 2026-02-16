@@ -29,7 +29,8 @@ export default function OrdersScreen() {
   const fetchOrders = async () => {
     try {
       setError(null);
-      const res = await ordersAPI.getMyOrders();
+      const today = new Date().toISOString().split('T')[0];
+      const res = await ordersAPI.getMyOrders({ startDate: today, endDate: today });
       const allOrders = res.data?.data || [];
       setOrders(allOrders);
     } catch (err) {
@@ -203,9 +204,9 @@ export default function OrdersScreen() {
 
     // 1. Process API orders
     orders.forEach(order => {
-      // Filter out orders that are not from today
-      const orderDate = new Date(order.createdAt).toISOString().split('T')[0];
-      if (orderDate !== today) return;
+      // Filter out orders that are not from today (Backend handles this now, but kept for safety/legacy if needed, or remove)
+      // const orderDate = new Date(order.createdAt).toISOString().split('T')[0];
+      // if (orderDate !== today) return;
 
       const key = order.customerName || 'Unknown Customer';
       if (!groups[key]) {
@@ -522,14 +523,6 @@ export default function OrdersScreen() {
                   <View className="mb-2">
                     {renderOrderItems(order)}
                   </View>
-
-                  {/* Order Total */}
-                  {/* <View className="flex-row justify-between pt-2 border-t border-dark-400">
-                    <Text className="text-gray-500 text-xs">Order Total</Text>
-                    <Text className="text-primary font-bold text-sm">
-                      Rs. {(order.totalAmount || 0).toFixed(0)}
-                    </Text>
-                  </View> */}
                 </View>
               );
             })}
