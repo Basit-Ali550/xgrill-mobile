@@ -199,9 +199,14 @@ export default function OrdersScreen() {
   // ─── Group orders by customerName AND merge active local customers ───
   const groupedOrders = useMemo(() => {
     const groups = {};
+    const today = new Date().toISOString().split('T')[0];
 
     // 1. Process API orders
     orders.forEach(order => {
+      // Filter out orders that are not from today
+      const orderDate = new Date(order.createdAt).toISOString().split('T')[0];
+      if (orderDate !== today) return;
+
       const key = order.customerName || 'Unknown Customer';
       if (!groups[key]) {
         groups[key] = {
