@@ -8,7 +8,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCustomer } from '../context/CustomerContext';
 import { useSocket } from '../context/SocketContext';
 import { useNavigation } from '@react-navigation/native';
-
 import NewCustomerModal from '../components/NewCustomerModal';
 
 export default function OrdersScreen() {
@@ -46,14 +45,11 @@ export default function OrdersScreen() {
     fetchOrders();
   }, []);
 
-  // ─── Real-time socket listeners ───────────────────────────
   useEffect(() => {
     if (!socket) return;
 
-    // On any status update, refetch all orders to get complete fresh data
     const handleStatusUpdate = (data) => {
       console.log('📡 Received order status update:', data.orderNumber, '→', data.status);
-      // Immediately patch local state for instant UI feedback
       setOrders(prev => 
         prev.map(order => 
           order.id === data.orderId 
@@ -90,30 +86,7 @@ export default function OrdersScreen() {
     };
   }, [socket]);
 
-  // ─── Auto-End Session Logic ──────────────────────────────
-  useEffect(() => {
-    if (!customers || !Array.isArray(customers) || customers.length === 0) return;
-
-    customers.forEach(customer => {
-      if (!customer || !customer.isActive) return;
-
-      const customerOrders = orders.filter(
-        o => o.customerName === customer.name || (o.customerPhone && o.customerPhone === customer.phone)
-      );
-
-      if (customerOrders.length > 0) {
-        const allCompleted = customerOrders.every(order => 
-          ['COMPLETED', 'DELIVERED', 'CANCELLED'].includes(order.status?.toUpperCase())
-        );
-
-        if (allCompleted) {
-           console.log(`Auto-ending session for ${customer.name} (All orders completed)`);
-           toggleCustomerStatus(customer.id);
-        }
-      }
-    });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orders, customers]);
+  // Auto-end session removed — waiter manually ends sessions via "End Session" button.
 
 
   const onRefresh = () => {
@@ -157,19 +130,16 @@ export default function OrdersScreen() {
   };
 
   const handleAddItems = (customerName, customerPhone) => {
-    // Find local customer by name and switch to them
     const localCustomer = customers.find(c => c.name === customerName);
     let targetCustomerId;
     
     if (localCustomer) {
-      // If customer exists but is inactive, reactivate them
       if (!localCustomer.isActive) {
         toggleCustomerStatus(localCustomer.id);
       }
       switchCustomer(localCustomer.id);
       targetCustomerId = localCustomer.id;
     } else {
-      // If customer not in local list (e.g. app restart), add them back/revive session
       const newCustomer = addCustomer(customerName, customerPhone || '');
       targetCustomerId = newCustomer.id;
     }
@@ -196,18 +166,11 @@ export default function OrdersScreen() {
         return { color: '#9ca3af', bg: 'bg-gray-500/10', icon: 'help-circle', label: status || 'Unknown', textColor: 'text-gray-400' };
     }
   };
-
-  // ─── Group orders by customerName AND merge active local customers ───
   const groupedOrders = useMemo(() => {
     const groups = {};
     const today = new Date().toISOString().split('T')[0];
 
-    // 1. Process API orders
     orders.forEach(order => {
-      // Filter out orders that are not from today (Backend handles this now, but kept for safety/legacy if needed, or remove)
-      // const orderDate = new Date(order.createdAt).toISOString().split('T')[0];
-      // if (orderDate !== today) return;
-
       const key = order.customerName || 'Unknown Customer';
       if (!groups[key]) {
         groups[key] = {
@@ -219,7 +182,7 @@ export default function OrdersScreen() {
           cartTotal: 0,
           cartItemCount: 0,
           lastActivity: new Date(order.createdAt).getTime(),
-          isActive: true, // Default for non-local orders unless matched
+          isActive: true,
           localId: null,
         };
       }
