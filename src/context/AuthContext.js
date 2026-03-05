@@ -25,9 +25,25 @@ export function AuthProvider({ children }) {
       const storedUser = await getItem(STORAGE_KEYS.USER);
 
       if (storedToken && storedUser) {
+        // Set token in axios first so the validation call is authenticated
         setAuthToken(storedToken);
-        setToken(storedToken);
-        setUser(storedUser);
+
+        // Validate the token by calling /auth/me
+        try {
+          const response = await authAPI.getMe();
+          const validatedUser = response.data?.data || storedUser;
+          setToken(storedToken);
+          setUser(validatedUser);
+          console.log('✅ Token validated successfully');
+        } catch (validationError) {
+          // Token is invalid/expired or backend is unreachable — clear everything
+          console.warn('⚠️ Stored token is invalid, clearing auth:', validationError.message);
+          await removeItem(STORAGE_KEYS.TOKEN);
+          await removeItem(STORAGE_KEYS.USER);
+          setAuthToken(null);
+          setToken(null);
+          setUser(null);
+        }
       }
     } catch (error) {
       console.error('Error loading auth:', error);
@@ -39,25 +55,6 @@ export function AuthProvider({ children }) {
   // Login function
   const login = async (email, password) => {
     const response = await authAPI.login(email, password);
-    const { user: userData, token: authToken } = response.data.data;
-
-    // Store in AsyncStorage
-    await setItem(STORAGE_KEYS.TOKEN, authToken);
-    await setItem(STORAGE_KEYS.USER, userData);
-
-    // Set in axios
-    setAuthToken(authToken);
-
-    // Update state
-    setToken(authToken);
-    setUser(userData);
-
-    return userData;
-  };
-
-  // Register function
-  const register = async (name, email, password, phone) => {
-    const response = await authAPI.register({ name, email, password, phone });
     const { user: userData, token: authToken } = response.data.data;
 
     // Store in AsyncStorage
@@ -93,7 +90,6 @@ export function AuthProvider({ children }) {
     loading,
     isAuthenticated,
     login,
-    register,
     logout,
   };
 

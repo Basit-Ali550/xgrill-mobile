@@ -1,11 +1,11 @@
 import './global.css';
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { StatusBar, LogBox } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NavigationContainer } from '@react-navigation/native';
 import { AuthProvider } from './src/context/AuthContext';
 import { CustomerProvider } from './src/context/CustomerContext';
-import { SocketProvider } from './src/context/SocketContext';
+import { SocketProvider, setNavigationRef } from './src/context/SocketContext';
 import AppNavigator from './src/navigation/AppNavigator';
 
 // Ignore third-party library warnings
@@ -27,9 +27,16 @@ ErrorUtils.setGlobalHandler((error, isFatal) => {
 });
 
 export default function App() {
+  const navigationRef = useRef(null);
+
+  useEffect(() => {
+    // Share the navigation ref with SocketContext for order_ready navigation
+    setNavigationRef(navigationRef);
+  }, []);
+
   return (
     <SafeAreaProvider>
-      <NavigationContainer>
+      <NavigationContainer ref={navigationRef}>
         <AuthProvider>
           <SocketProvider>
             <CustomerProvider>

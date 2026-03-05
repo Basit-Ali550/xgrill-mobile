@@ -1,14 +1,12 @@
 
 import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, Image, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 
 export default function LoginScreen() {
-  const navigation = useNavigation();
   const { login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -86,9 +84,6 @@ export default function LoginScreen() {
                 />
               </TouchableOpacity>
             </View>
-            <TouchableOpacity className="items-end mt-2">
-              <Text className="text-primary text-sm">Forgot Password?</Text>
-            </TouchableOpacity>
           </View>
 
           <TouchableOpacity 
@@ -100,13 +95,6 @@ export default function LoginScreen() {
               {loading ? 'Signing in...' : 'Sign In'}
             </Text>
           </TouchableOpacity>
-
-          <View className="flex-row justify-center mt-6">
-            <Text className="text-gray-400">Don't have an account? </Text>
-            <TouchableOpacity onPress={() => navigation.navigate('Register')}>
-              <Text className="text-primary font-bold">Sign Up</Text>
-            </TouchableOpacity>
-          </View>
         </View>
         </ScrollView>
       </KeyboardAvoidingView>

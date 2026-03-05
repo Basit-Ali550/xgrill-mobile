@@ -1,9 +1,16 @@
 import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
+import { Alert, Vibration, Platform } from 'react-native';
 import { io } from 'socket.io-client';
 import { SOCKET_URL } from '../utils/config';
 import { useAuth } from './AuthContext';
 
 const SocketContext = createContext(null);
+
+// Navigation ref to allow navigation from outside components
+let _navigationRef = null;
+export const setNavigationRef = (ref) => {
+  _navigationRef = ref;
+};
 
 export function SocketProvider({ children }) {
   const { token, isAuthenticated, loading } = useAuth();
@@ -48,12 +55,40 @@ export function SocketProvider({ children }) {
       console.log('Full error:', JSON.stringify(error));
     });
 
+    // 🔔 Listen for order ready notifications (for waiters)
+    socketInstance.on('order_ready', (data) => {
+      console.log('🔔 Order ready notification:', data);
+
+      // Vibrate the phone to alert the waiter
+      Vibration.vibrate(Platform.OS === 'ios' ? 1000 : [0, 500, 200, 500]);
+
+      // Show alert popup
+      Alert.alert(
+        '🍽️ Order Ready!',
+        `Order #${data.orderNumber} is ready for pickup!\n\nCustomer: ${data.customerName}\nItems: ${data.itemCount} item(s)`,
+        [
+          { text: 'Dismiss', style: 'cancel' },
+          {
+            text: 'View Orders',
+            onPress: () => {
+              // Navigate to the Orders tab
+              if (_navigationRef && _navigationRef.current) {
+                _navigationRef.current.navigate('Main', { screen: 'Orders' });
+              }
+            },
+          },
+        ],
+        { cancelable: false }
+      );
+    });
+
     socketRef.current = socketInstance;
     setSocket(socketInstance);
 
     // Cleanup on unmount or auth change
     return () => {
       if (socketInstance) {
+        socketInstance.off('order_ready');
         socketInstance.disconnect();
       }
     };
@@ -85,3 +120,4 @@ export function useSocket() {
   }
   return context;
 }
+

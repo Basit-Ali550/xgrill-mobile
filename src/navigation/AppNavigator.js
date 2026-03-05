@@ -8,7 +8,6 @@ import { useCustomer } from '../context/CustomerContext';
 
 // Screens
 import LoginScreen from '../screens/LoginScreen';
-import RegisterScreen from '../screens/RegisterScreen';
 import MenuScreen from '../screens/MenuScreen'; // Was HomeScreen
 import CartScreen from '../screens/CartScreen';
 import OrdersScreen from '../screens/OrdersScreen';
@@ -124,16 +123,6 @@ function MainTabs() {
   );
 }
 
-// Auth Stack Navigator
-function AuthStack() {
-  return (
-    <Stack.Navigator screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="Login" component={LoginScreen} />
-      <Stack.Screen name="Register" component={RegisterScreen} />
-    </Stack.Navigator>
-  );
-}
-
 // Main App Navigator
 export default function AppNavigator() {
   const { isAuthenticated, loading } = useAuth();
@@ -158,7 +147,7 @@ export default function AppNavigator() {
           />
         </>
       ) : (
-        <Stack.Screen name="Auth" component={AuthStack} />
+        <Stack.Screen name="Login" component={LoginScreen} />
       )}
     </Stack.Navigator>
   );
